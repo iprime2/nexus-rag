@@ -59,9 +59,10 @@ flowchart TB
     end
 
     subgraph Obs["Observability"]
-        PR["Prometheus"] --> GF["Grafana"]
+        LF["Langfuse<br/>LLM traces + eval scores (v1)"]
         LG["Structured JSON logs"]
-        TR["OpenTelemetry traces"]
+        PR["Prometheus (after v1)"] --> GF["Grafana (after v1)"]
+        TR["OpenTelemetry traces (after v1)"]
     end
 
     C1 & C2 --> MW
@@ -86,7 +87,8 @@ flowchart TB
     QRY --> RR
     QRY -- "stream" --> LLM
     ADM --> PG
-    API & Workers -. "metrics" .-> PR
+    QRY -. "LLM traces (v1)" .-> LF
+    API & Workers -. "metrics (after v1)" .-> PR
 ```
 
 ### Synchronous and asynchronous paths
@@ -178,8 +180,9 @@ Full details are in [retrieval-workflow.md](retrieval-workflow.md).
 | **Celery** | Distributed task execution, routing to queues, retries, time limits | Mature. Queue routing per worker role. `acks_late` and `reject_on_worker_lost` give at-least-once delivery. Large knowledge base. | Dramatiq (simpler, fewer features), arq (async-native, small), Temporal (durable workflows, heavier operationally), RQ (too minimal). See ADR-0002. |
 | **Qdrant** | Vector storage and filtered ANN search | Filters are applied *during* HNSW search (no recall collapse under tenant filters), tenant-optimized payload indexes, native sparse vectors (a future hybrid option), snapshots, replication. | pgvector (one database and transactional, but filtered search and scaling are weaker); Weaviate / Milvus (heavier). See [ADR-0003](adr/0003-qdrant-for-vectors-postgres-for-text.md). |
 | **Object storage (SeaweedFS → S3)** | Original files, immutable once written | The S3 API is the same in development and production; only the endpoint changes. Keeps large binary data out of Postgres. | Local filesystem (a different code path, and multiple worker containers need a shared volume); LocalStack. See [ADR-0005](adr/0005-s3-compatible-object-storage.md). |
-| **Prometheus + Grafana** | Metrics and dashboards | Already familiar to you. Pull model, PromQL for p95/p99. | CloudWatch only (weaker locally), Datadog (cost). |
-| **OpenTelemetry** | Distributed traces across API → Celery → providers | Vendor-neutral. Auto-instrumentation for FastAPI, Celery, SQLAlchemy and HTTPX. | Vendor SDKs. |
+| **Langfuse** (v1) | LLM traces (retrieval and generation calls, tokens, cost) and evaluation scores linked to eval runs | Built for LLM apps: prompt, output and cost per call, and eval scores on the same trace. Planned in ADR-0013 and `docs/evaluation-plan.md`. | LangSmith (tied to LangChain), Arize Phoenix, plain OpenTelemetry (no LLM-specific views). |
+| **Prometheus + Grafana** (after v1) | Metrics and dashboards | Already familiar to you. Pull model, PromQL for p95/p99. | CloudWatch only (weaker locally), Datadog (cost). |
+| **OpenTelemetry** (after v1) | Distributed traces across API → Celery → providers | Vendor-neutral. Auto-instrumentation for FastAPI, Celery, SQLAlchemy and HTTPX. | Vendor SDKs. |
 | **Docker Compose** | Local environment | One command brings up the full stack. | Tilt / kind (Kubernetes is not justified yet). |
 | **AWS ECS + ECR** (Phase 8) | Run API and worker roles as separate services | Container orchestration without operating Kubernetes. Per-service autoscaling on queue depth. | EKS (more power, much more operational load), Lambda (bad fit for long CPU-bound extraction and SSE). |
 
