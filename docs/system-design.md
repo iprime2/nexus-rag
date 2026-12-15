@@ -141,9 +141,11 @@ Multiple containers on one laptop are **not** high availability, and the documen
 
 ## 8. Observability
 
-- **Metrics:** listed in the ingestion and retrieval workflows. System metrics come from exporters (postgres_exporter, redis_exporter, Qdrant's native `/metrics`, cAdvisor). Grafana dashboards: *Ingestion*, *Query*, *Dependencies*, *Cost*.
+**v1 scope ([ADR-0013](adr/0013-portfolio-v1-cut-line.md)):** structured logs plus **Langfuse** for LLM traces (each retrieval and generation call, with tokens and cost) and evaluation scores linked to eval runs. Self-hosted vs. cloud Langfuse is decided in that step. The OpenTelemetry, Prometheus and Grafana setup below comes **after v1**, with the AWS deployment.
+
+- **Metrics (after v1):** listed in the ingestion and retrieval workflows. System metrics come from exporters (postgres_exporter, redis_exporter, Qdrant's native `/metrics`, cAdvisor). Grafana dashboards: *Ingestion*, *Query*, *Dependencies*, *Cost*.
 - **Logs:** JSON via `structlog`, with `request_id`, `tenant_id`, `job_id`, `document_id`, `attempt`, `worker_id` bound as context. The correlation ID travels from HTTP → Celery task headers → provider calls.
-- **Traces:** OpenTelemetry (FastAPI, Celery, SQLAlchemy, HTTPX instrumentation) to a local Jaeger/Tempo. One trace covers upload → extract → embed → index.
+- **Traces (after v1):** OpenTelemetry (FastAPI, Celery, SQLAlchemy, HTTPX instrumentation) to a local Jaeger/Tempo. One trace covers upload → extract → embed → index.
 - **Alerts** (Phase 6): dead-letter rate, queue age > threshold, circuit breaker open, readiness failing, p95 query latency regression.
 - **Gotcha to handle in Phase 6:** `prometheus_client` with Celery prefork needs multiprocess mode (`PROMETHEUS_MULTIPROC_DIR`). Otherwise each child process reports separate, partial counters.
 
