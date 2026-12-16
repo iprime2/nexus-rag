@@ -1,6 +1,6 @@
 # ADR-0014: Revised portfolio v1 schedule after the W2–W5 slip
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-16)
 - **Date:** 2026-12-16
 - **Deciders:** project owner
 - **Revises:** [ADR-0013](0013-portfolio-v1-cut-line.md) (its dates and the place of H3 and H4; everything else in ADR-0013 stands)
@@ -47,7 +47,7 @@ W2–W5 in one week is the riskiest step (ADR-0013 estimated about 15 hours for 
 | **Keep 2027-01-17, move H3 and H4 after v1 (chosen)** | AI path, measured quality, upload API, workers, streaming and one HTTPS deployment still ship | Hybrid retrieval, the strongest retrieval-quality story, comes after v1 |
 
 ## Consequences
-- `PROJECT_STATUS.md` shows these dates. ADR-0013 is marked "Dates superseded by ADR-0014" once this ADR is accepted.
+- `PROJECT_STATUS.md` shows these dates. ADR-0013 is marked "Dates superseded by ADR-0014".
 - The v1 README describes semantic (vector) retrieval only. Hybrid retrieval is listed as next work, with no claim that it helps until it is measured against the baseline.
 - After v1 the order is H4, then H5 (failure drills), then the rest of ADR-0013's deferred list.
 - Revisit at each checkpoint above, or if the weekly hours change.

@@ -3,7 +3,7 @@
 _Last updated: 2026-12-16_
 
 ## Current phase
-**Walking skeleton W2–W5 (target 2026-12-22).** Mentor follow-up (PRs A–F) done; steps 2.1–2.2 and W1 done. Goal: ask questions about your own documents end to end, *then* harden ingestion. The v1 schedule was revised on 2026-12-16 (ADR-0014, proposed): v1 stays on 2027-01-17, H3 and H4 move after v1.
+**Walking skeleton W2–W5 (target 2026-12-22).** Mentor follow-up (PRs A–F) done; steps 2.1–2.2 and W1 done. Goal: ask questions about your own documents end to end, *then* harden ingestion. The v1 schedule was revised on 2026-12-16 (ADR-0014, accepted): v1 stays on 2027-01-17, H3 and H4 move after v1.
 
 ## Mentor review (2026-11-25) and follow-up plan
 A senior-FDE mentor reviewed the foundation. Strengths: typed config, structured logging, async DB + Alembic, API-key tenant auth, CAS state machine with fencing, CI, ADRs, docs. Problems, in priority order: (1) ownership gap: all code is AI-written; (2) no AI functionality yet; (3) no evaluation set; (4) no believable customer scenario or real dataset; (5) scope risk against the 15 Feb 2027 portfolio milestone (two more projects follow).
@@ -59,7 +59,7 @@ Decisions (2026-11-22): minimal API-key auth now (users/JWT in Phase 5); `pypdf`
 ### Roadmap change (owner decision, 2026-11-24): walking skeleton first
 Build a thin end-to-end RAG path early (synchronous, driven from the CLI), so the AI parts are visible and testable sooner, then harden it with the upload API, Celery and failure drills. Interfaces from the design are kept, so little is rewritten. OpenAI is the first provider for embeddings and answers (owner has a key); the provider abstraction stays.
 
-Cut line: [ADR-0013](adr/0013-portfolio-v1-cut-line.md); dates revised by [ADR-0014](adr/0014-revised-v1-schedule.md) (proposed 2026-12-16), because W2–W5 missed their 2026-12-06 and 2026-12-13 targets. Order: W2–W5 → evaluation baseline → H1, H2, then tracing → Q streaming → AWS + demo (v1). After v1: H4, then H5. H3 only if a customer corpus needs DOCX or HTML. If W2–W5 miss 2026-12-22, Q streaming moves after v1 too.
+Cut line: [ADR-0013](adr/0013-portfolio-v1-cut-line.md); dates revised by [ADR-0014](adr/0014-revised-v1-schedule.md) (accepted 2026-12-16), because W2–W5 missed their 2026-12-06 and 2026-12-13 targets. Order: W2–W5 → evaluation baseline → H1, H2, then tracing → Q streaming → AWS + demo (v1). After v1: H4, then H5. H3 only if a customer corpus needs DOCX or HTML. If W2–W5 miss 2026-12-22, Q streaming moves after v1 too.
 
 | Step | What | AI / architecture lesson | Target |
 |---|---|---|---|
@@ -84,6 +84,5 @@ Cut line: [ADR-0013](adr/0013-portfolio-v1-cut-line.md); dates revised by [ADR-0
 - The cloud development container can run Docker (started manually), but image builds there need the sandbox proxy's CA mounted as a build secret. This is a sandbox-only workaround, not part of the committed Dockerfile.
 
 ## Next recommended steps
-1. Owner: accept or change ADR-0014 (revised v1 dates; H3 and H4 after v1).
-2. W2 under the ownership rules: lesson → owner's chunker spec → implementation → review gate → defend. Then W3, W4, W5, aiming for 2026-12-22.
-3. Still open from 2026-11-25: verify each AC's active/cancelled status on the FAA AC index; protect `main` (require both CI checks); keep answering ⭐ defense questions (2–3 per session).
+1. W2 under the ownership rules: lesson → owner's chunker spec → implementation → review gate → defend. Then W3, W4, W5, aiming for 2026-12-22.
+2. Still open from 2026-11-25: verify each AC's active/cancelled status on the FAA AC index; protect `main` (require both CI checks); keep answering ⭐ defense questions (2–3 per session).
