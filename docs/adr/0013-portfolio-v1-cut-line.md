@@ -1,6 +1,6 @@
 # ADR-0013: Portfolio v1 cut line and target dates
 
-- **Status:** Accepted (2026-11-25)
+- **Status:** Accepted (2026-11-25); dates superseded by [ADR-0014](0014-revised-v1-schedule.md) (2026-12-16)
 - **Date:** 2026-11-25
 - **Deciders:** project owner
 
