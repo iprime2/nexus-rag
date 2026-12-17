@@ -26,6 +26,8 @@ See `docs/PROJECT_STATUS.md` and [ADR-0014](../adr/0014-revised-v1-schedule.md) 
 | Chunk | — | A piece of a document (a few hundred tokens) that is embedded, searched and cited on its own |
 | Overlap | — | Text repeated at the end of one chunk and the start of the next, so an idea cut at a boundary still appears whole somewhere |
 | Recursive splitting | — | Chunking that tries the most natural cut first (headings → paragraphs → sentences → words) and only falls back to a smaller unit when a piece is still too big |
+| Chunk step | — | How far each new chunk starts after the previous one: chunk size − overlap (500 − 50 = 450 tokens) |
+| LangChain | — | A popular Python/JS library of LLM building blocks; its `RecursiveCharacterTextSplitter` is the best-known recursive splitter. NexusRAG writes its own splitter instead (decision 2026-11-22) |
 | Semantic chunking | — | Cutting where the meaning changes, found by comparing embeddings of neighbouring sentences (costs extra embedding calls; not in v1) |
 | Context window | — | The maximum number of tokens a model can take in one request (prompt + answer for an LLM) |
 | Lost in the middle | — | LLMs tend to use information at the start and end of a long prompt better than information in the middle (Liu et al., 2023). A generation-side problem, not a search problem |
