@@ -65,7 +65,7 @@ _Baseline set 2026-11-25 (mentor review): 32 modules, 0 owner-written. Owner con
 | `ingestion/extraction/cleaning.py` (except below) | Unicode, hyphenation, whitespace | #12 (W1) | Claude | — | not yet |
 | ↳ `find_repeated_lines()` | Header/footer detection | #12 (W1) | Claude (typed) | **spec**: repetition across pages + 4 test cases (refinements by Claude) | not yet |
 | `ingestion/extraction/pipeline.py` | Extract → clean → guard; `NO_TEXT_LAYER` | #12 (W1) | Claude | — | not yet |
-| `ingestion/chunking/chunker.py` | Recursive, token-aware chunking; overlap; tail rule | W2a | Claude | **spec decisions chosen** from Claude's recommendations (2026-12-17); spec text and tests written by Claude | not yet |
+| `ingestion/chunking/chunker.py` | Recursive, token-aware chunking; overlap; tail rule | W2a | Claude | **spec decisions chosen** from Claude's recommendations (2026-12-17); spec text and tests written by Claude; review gate R1–R3 answered **by Claude** at the owner's request (hint-ladder step 4) | not yet |
 | `ingestion/chunking/models.py` | `Chunk`, `ChunkingSettings` (validated) | W2a | Claude | as above | not yet |
 | `ingestion/chunking/tokenizer.py` | `TokenCounter` protocol, tiktoken `cl100k_base` | W2a | Claude | as above | not yet |
 
