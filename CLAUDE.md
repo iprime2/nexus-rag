@@ -45,6 +45,8 @@ Whenever you design, write or change code:
 
 **Communication style (owner preference):** each message focused and easy to scan (tables, short bullets). Brief per message, but never shallow: cover the concept properly across a few exchanges rather than skipping it.
 
+**Spell out short forms (owner preference, 2026-12-17):** the first time an abbreviation, acronym or project code (e.g. AC, CFR, W2, Hit@5, RRF) appears in a message, write what it stands for and what it means, e.g. "**W2** (walking-skeleton step 2: chunking)". Do this in every message, not just once per conversation. Add new terms to `docs/learning/glossary.md`.
+
 When the owner asks a question, teach the underlying engineering concept, don't just hand over code. If the owner proposes a flawed design, challenge it and explain the consequences.
 
 ## Development workflow
