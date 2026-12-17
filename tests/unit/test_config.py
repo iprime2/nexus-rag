@@ -5,6 +5,7 @@ from httpx import ASGITransport, AsyncClient
 from pydantic import ValidationError
 
 from app.core.config import Environment, Settings
+from app.ingestion.chunking import ChunkingSettings
 from app.main import create_app
 
 
@@ -73,6 +74,18 @@ def test_unknown_key_in_dotenv_fails_fast(tmp_path: Path) -> None:
 def test_debug_is_rejected_in_production() -> None:
     with pytest.raises(ValidationError, match="NEXUS_DEBUG must be false"):
         Settings(_env_file=None, environment=Environment.PRODUCTION, debug=True)
+
+
+def test_chunking_defaults_match_the_spec() -> None:
+    settings = Settings(_env_file=None)
+
+    assert settings.chunking == ChunkingSettings(chunk_size=500, chunk_overlap=50)
+    assert settings.tokenizer_encoding == "cl100k_base"
+
+
+def test_overlap_must_be_smaller_than_chunk_size() -> None:
+    with pytest.raises(ValidationError, match="NEXUS_CHUNK_OVERLAP must be smaller"):
+        Settings(_env_file=None, chunk_size=100, chunk_overlap=100)
 
 
 def test_settings_are_immutable() -> None:

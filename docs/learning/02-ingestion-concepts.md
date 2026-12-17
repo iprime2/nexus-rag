@@ -186,3 +186,88 @@ Some old PDFs (likely AC 43-9C, from 1998) are scans with a **bad OCR text layer
 - **"Build or buy document parsing?"** Start simple and permissive-licensed behind an interface; evaluate heavier tools (Docling, Textract) against your own eval set; watch AGPL/GPL licenses for hosted services.
 - **"What do you do with a scanned PDF that has a bad OCR layer?"** Don't trust "has text" as "has good text": score text quality per page, flag low-quality pages visibly, and re-OCR them. Never drop content silently.
 - **"Why is 'no text layer' a permanent error?"** Retrying is deterministic: the same file gives the same result. Retries are for transient failures (timeouts, 429s); permanent ones go straight to a clear error an operator can act on.
+
+## Walking skeleton W2: chunking
+
+Spec: [docs/specs/w2-chunker.md](../specs/w2-chunker.md) · Code: `app/ingestion/chunking/` · Lesson in chat 2026-12-16/17 (Q5–Q8).
+
+### Why chunk at all (Q5)
+- **One embedding per document averages the meaning.** AC 43.13-1B covers dozens of topics. Its single vector is a blend, so "minimum rivet spacing" doesn't land near it.
+- **Whole documents don't fit.** `text-embedding-3-small` accepts about 8,191 tokens per input.
+- **Citations need small units.** A chunk carries its page range; "somewhere in 300 pages" is not a citation.
+- *Don't confuse this with* **lost in the middle**. That is an LLM effect on the generation side: facts in the middle of a long prompt are used less. It matters again in W5.
+
+### Tokens, not characters (Q6)
+- A tokenizer learns frequent pieces. Plain English averages about 4 characters per token. Part numbers like `MS20470AD4-5` split into many small tokens.
+- Count in **the embedding model's own tokenizer** (`cl100k_base` for `text-embedding-3-small`). The model enforces its limit in those tokens, cost is per token, and W3's batcher sums token counts.
+- A character-based cutter breaks twice on technical text. It makes chunks of uneven token size, and it can cut a part number in half.
+
+### Where to cut and why overlap (Q7, Q8)
+- **Recursive splitting:** blank line → new line → sentence end → space → hard cut, going down only for pieces that are still too big. A 1,200-token paragraph with no breaks is cut **between sentences**, not at exactly token 500.
+- **Overlap** repeats the last ~10% so a list or rule cut at a boundary appears whole in some chunk. It costs storage and embedding calls, and can put near-duplicates in the top 5.
+- **Chunk step** = size − overlap. With 500/50 and 1,000 tokens, a naive sliding window gives 0–499, 450–949 and 900–999. The last window holds only 50 new tokens; with 950 tokens it would be *pure overlap*. Our packer never emits a chunk without new text.
+
+### Recursive vs. semantic chunking
+| | Recursive + token-aware (chosen) | Semantic |
+|---|---|---|
+| Cuts at | Structure (paragraphs, sentences, spaces) | Where the meaning of neighbouring sentences changes |
+| Cost | No API calls | One embedding per sentence just to decide the cuts |
+| Evidence | Competitive when tuned (Chroma, *Evaluating Chunking Strategies for Retrieval*) | Gains inconsistent, not worth the compute vs. fixed-size (Qu, Tu & Bao, NAACL Findings 2025, arXiv 2410.13070) |
+
+Our rule: no claim either way until the EV baseline measures it on the FAA golden set.
+
+### How the code works
+
+```mermaid
+flowchart TD
+    A["W1 pages (page number + text)"] --> B{"Only whitespace?"}
+    B -- yes --> SKIP["Skip the page"]
+    B -- no --> C["1. SPLIT the page"]
+    C --> D{"Piece fits in 500 tokens?"}
+    D -- yes --> P["Pieces, in order"]
+    D -- no --> E["Cut at the next rung:<br/>blank line, new line, sentence end,<br/>space, hard cut"]
+    E --> D
+    P --> F["2. PACK: take the next piece"]
+    F --> G{"Chunk + piece fits in 500 tokens?"}
+    G -- yes --> H["Add the piece to the chunk"]
+    G -- no --> I["Close the chunk (output)"]
+    I --> J["New chunk starts with overlap:<br/>last whole words, up to 50 tokens"]
+    J --> H
+    H --> K{"More pieces?"}
+    K -- yes --> F
+    K -- no --> L["Close the last chunk (output)"]
+```
+
+**Worked example** (chunk size 10, overlap 2, 1 word = 1 token). One page with two paragraphs: `p1 … p7.` (7 words), a blank line, `q1 … q6.` (6 words).
+
+| Step | What happens | Result |
+|---|---|---|
+| Split | 13 words > 10, so cut at the first rung that occurs: the blank line | Pieces: A = 7 words, B = 6 words |
+| Pack A | Empty chunk + A = 7 ≤ 10 | Chunk 1 = A |
+| Pack B | 7 + 6 = 13 > 10 | Close chunk 1 = `p1 … p7.` |
+| Overlap | Last whole words of chunk 1, up to 2 tokens: `p6 p7.`; 2 + 6 = 8 ≤ 10 | Chunk 2 starts with `p6 p7.` |
+| Pack B | Add B | Chunk 2 = `p6 p7. q1 … q6.` (8 words), the last chunk |
+
+1. **Split** each page into pieces that fit (`_split` walks the ladder; `_hard_cut` uses a binary search for the longest prefix that fits, so text is only divided, never changed).
+2. **Pack** pieces in order (`chunk_pages`). Before adding a piece, count the *joined* text, because BPE token counts don't simply add up. When it won't fit, close the chunk and start the next with `_overlap`: the last whole words, at most 50 tokens, shrunk if overlap + next piece wouldn't fit.
+3. Pages are joined with a paragraph break, so a chunk can span pages and records `page_start`/`page_end`.
+4. The chunker depends on a one-method `TokenCounter` protocol, not on tiktoken. Tests use a 1-word-1-token fake, so expected results can be checked by counting words. It's like injecting an interface in NestJS.
+
+### What breaks if it's done wrong
+| Mistake | Symptom | Test that guards it |
+|---|---|---|
+| Counting characters | Chunks over the model limit → 400 errors in W3 | `test_every_chunk_is_within_the_limit_and_not_empty`, real-tokenizer test |
+| `<` vs `<=` at the limit | 500 tokens becomes 2 chunks, or 501 becomes 1 oversized chunk | `test_e7_*` |
+| Sliding window without a tail rule | Duplicate "pure overlap" chunks in the top 5 | `test_e3_tail_made_only_of_overlap_is_not_emitted` |
+| Non-deterministic output | A retry gets different chunk IDs; old vectors are left behind | `test_same_input_gives_the_same_chunks` |
+| Gluing pages without a separator | "…rivet" + "spacing…" becomes "rivetspacing" | `test_t2_chunk_spans_a_page_break` |
+| tiktoken's default on `<|endoftext|>` | It raises, and ingestion of that document fails | real-tokenizer test (`disallowed_special=()`) |
+
+### Exercises
+1. In `test_t3_*`, change the overlap to 0 and predict the chunks before running the test.
+2. Run the chunker with the real tokenizer on one FAA PDF (after W2b adds the CLI). Which chunk has the fewest tokens, and why?
+
+### Interview questions
+- **"Why 500 tokens with 50 overlap?"** A common starting point that sits far below the 8,191-token limit and balances focus against context. I tune it with the evaluation set (Hit@5), and claim nothing until it's measured.
+- **"A retry re-runs chunking. Why no duplicate vectors?"** The chunker is deterministic, IDs are `uuid5(version_id:chunk_index)`, and the database write and Qdrant upsert overwrite by ID.
+- **"Why not semantic chunking?"** It costs an embedding per sentence, and published comparisons show inconsistent gains. Start with structure-aware recursive splitting and measure.

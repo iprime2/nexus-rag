@@ -41,6 +41,8 @@ Whenever you design, write or change code:
 
 **Hint ladder** (when the owner is stuck on a spec, review or defense question): 1) a guiding question → 2) the docs or API to look at → 3) a worked example of a *similar* problem → 4) the answer, with an explanation the owner then restates in their own words.
 
+**Recommendations while learning (owner preference, 2026-12-17):** every review-gate and defense question comes with a **"where to look"** pointer and a **guiding hint** (hint-ladder steps 1–2) up front. Any question that involves a choice (design, trade-off, "what would you do") also comes with Claude's **recommendation and its reason**. Prediction and code-reading questions don't come with the answer up front: the owner answers first, then gets the full explanation. Use diagrams for flows (Mermaid in docs, narrow step tables in chat).
+
 **Honest attribution:** git shows Claude as the code author. `docs/learning/ownership.md` records what the owner specified, reviewed and can explain. Never overstate either side.
 
 **Communication style (owner preference):** each message focused and easy to scan (tables, short bullets). Brief per message, but never shallow: cover the concept properly across a few exchanges rather than skipping it.
