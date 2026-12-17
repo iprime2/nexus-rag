@@ -217,6 +217,37 @@ Spec: [docs/specs/w2-chunker.md](../specs/w2-chunker.md) · Code: `app/ingestion
 Our rule: no claim either way until the EV baseline measures it on the FAA golden set.
 
 ### How the code works
+
+```mermaid
+flowchart TD
+    A["W1 pages (page number + text)"] --> B{"Only whitespace?"}
+    B -- yes --> SKIP["Skip the page"]
+    B -- no --> C["1. SPLIT the page"]
+    C --> D{"Piece fits in 500 tokens?"}
+    D -- yes --> P["Pieces, in order"]
+    D -- no --> E["Cut at the next rung:<br/>blank line, new line, sentence end,<br/>space, hard cut"]
+    E --> D
+    P --> F["2. PACK: take the next piece"]
+    F --> G{"Chunk + piece fits in 500 tokens?"}
+    G -- yes --> H["Add the piece to the chunk"]
+    G -- no --> I["Close the chunk (output)"]
+    I --> J["New chunk starts with overlap:<br/>last whole words, up to 50 tokens"]
+    J --> H
+    H --> K{"More pieces?"}
+    K -- yes --> F
+    K -- no --> L["Close the last chunk (output)"]
+```
+
+**Worked example** (chunk size 10, overlap 2, 1 word = 1 token). One page with two paragraphs: `p1 … p7.` (7 words), a blank line, `q1 … q6.` (6 words).
+
+| Step | What happens | Result |
+|---|---|---|
+| Split | 13 words > 10, so cut at the first rung that occurs: the blank line | Pieces: A = 7 words, B = 6 words |
+| Pack A | Empty chunk + A = 7 ≤ 10 | Chunk 1 = A |
+| Pack B | 7 + 6 = 13 > 10 | Close chunk 1 = `p1 … p7.` |
+| Overlap | Last whole words of chunk 1, up to 2 tokens: `p6 p7.`; 2 + 6 = 8 ≤ 10 | Chunk 2 starts with `p6 p7.` |
+| Pack B | Add B | Chunk 2 = `p6 p7. q1 … q6.` (8 words), the last chunk |
+
 1. **Split** each page into pieces that fit (`_split` walks the ladder; `_hard_cut` uses a binary search for the longest prefix that fits, so text is only divided, never changed).
 2. **Pack** pieces in order (`chunk_pages`). Before adding a piece, count the *joined* text, because BPE token counts don't simply add up. When it won't fit, close the chunk and start the next with `_overlap`: the last whole words, at most 50 tokens, shrunk if overlap + next piece wouldn't fit.
 3. Pages are joined with a paragraph break, so a chunk can span pages and records `page_start`/`page_end`.
