@@ -25,6 +25,10 @@ See `docs/PROJECT_STATUS.md` and [ADR-0014](../adr/0014-revised-v1-schedule.md) 
 | BPE | Byte Pair Encoding | The tokenizer method behind OpenAI's tokenizers: frequent character pairs are merged into single tokens |
 | Chunk | — | A piece of a document (a few hundred tokens) that is embedded, searched and cited on its own |
 | Overlap | — | Text repeated at the end of one chunk and the start of the next, so an idea cut at a boundary still appears whole somewhere |
+| Recursive splitting | — | Chunking that tries the most natural cut first (headings → paragraphs → sentences → words) and only falls back to a smaller unit when a piece is still too big |
+| Semantic chunking | — | Cutting where the meaning changes, found by comparing embeddings of neighbouring sentences (costs extra embedding calls; not in v1) |
+| Context window | — | The maximum number of tokens a model can take in one request (prompt + answer for an LLM) |
+| Lost in the middle | — | LLMs tend to use information at the start and end of a long prompt better than information in the middle (Liu et al., 2023). A generation-side problem, not a search problem |
 | Embedding | — | A list of numbers (a vector) that represents the meaning of a text; similar meanings give nearby vectors |
 | Cosine similarity | — | A score for how close two vectors point in the same direction; used to compare a question with chunks |
 | Vector database | — | A database that finds the nearest vectors fast. We use **Qdrant** |
