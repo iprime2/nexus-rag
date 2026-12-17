@@ -20,6 +20,8 @@ from pydantic import AnyHttpUrl, Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import URL
 
+from app.ingestion.chunking.models import MIN_CHUNK_SIZE, ChunkingSettings
+
 
 class Environment(StrEnum):
     LOCAL = "local"
@@ -88,6 +90,13 @@ class Settings(BaseSettings):
     # Each dependency check in /health/ready must answer within this time.
     readiness_timeout_seconds: float = Field(default=2.0, gt=0, le=30)
 
+    # Chunking (W2, docs/specs/w2-chunker.md). Sizes are in tokens of the
+    # embedding model's tokenizer; cl100k_base belongs to text-embedding-3-small.
+    # The model rejects inputs over 8,191 tokens, so chunks stay far below that.
+    chunk_size: int = Field(default=500, ge=MIN_CHUNK_SIZE, le=8000)
+    chunk_overlap: int = Field(default=50, ge=0)
+    tokenizer_encoding: str = "cl100k_base"
+
     @property
     def database_url(self) -> URL:
         """SQLAlchemy URL for the async psycopg driver.
@@ -102,6 +111,16 @@ class Settings(BaseSettings):
             port=self.postgres_port,
             database=self.postgres_db,
         )
+
+    @property
+    def chunking(self) -> ChunkingSettings:
+        return ChunkingSettings(chunk_size=self.chunk_size, chunk_overlap=self.chunk_overlap)
+
+    @model_validator(mode="after")
+    def _overlap_is_smaller_than_chunk(self) -> Self:
+        if self.chunk_overlap >= self.chunk_size:
+            raise ValueError("NEXUS_CHUNK_OVERLAP must be smaller than NEXUS_CHUNK_SIZE")
+        return self
 
     @model_validator(mode="after")
     def _forbid_unsafe_production_flags(self) -> Self:

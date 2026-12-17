@@ -56,6 +56,9 @@ See `docs/PROJECT_STATUS.md` and [ADR-0014](../adr/0014-revised-v1-schedule.md) 
 ## Engineering terms
 | Term | Stands for | Meaning |
 |---|---|---|
+| Protocol | — | Python's interface type (`typing.Protocol`): any class with the right methods fits, like a TypeScript interface. `TokenCounter` is one |
+| Pure function | — | Output depends only on its inputs; no database, network, clock or randomness. Easy to test and safe to retry |
+| Invariant / property test | — | A rule that must hold for *every* input (e.g. "every chunk ≤ 500 tokens"), tested on varied inputs instead of one exact expected output |
 | ADR | Architecture Decision Record | A short doc in `docs/adr/` recording a decision, its alternatives and why |
 | API | Application Programming Interface | Here: the HTTP endpoints of the FastAPI app |
 | CLI | Command-Line Interface | Commands run in the terminal (`nexus-rag ...`) |

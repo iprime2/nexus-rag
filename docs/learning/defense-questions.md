@@ -20,7 +20,8 @@ Interview-style questions about everything merged so far. **Questions only, no a
 | #11 State machine (2.2) | 0 | 6 |
 | #12 Extraction (W1) | 0 | 5 |
 | #15–#17 Scenario, dataset, evaluation | 0 | 5 |
-| **Total** | **0** | **62** |
+| W2a Chunker | 0 | 9 |
+| **Total** | **0** | **71** |
 
 ---
 
@@ -121,3 +122,18 @@ Interview-style questions about everything merged so far. **Questions only, no a
 - [ ] **(code)** `if (self.type == "unanswerable") == self.answerable: raise …` In plain words, when does it raise? Give one input that passes and one that fails. — *evaluation/golden_set.py* (R3)
 - [ ] ⭐ **(why)** Why can't a similarity threshold stop answers from a cancelled revision, and what does? — *docs/learning/06-evaluation-concepts.md*
 - [ ] **(why)** Why pin a SHA-256 per dataset file, and why not make the script look like a browser when faa.gov returned 403? — *datasets/faa/manifest.csv*
+
+## W2a Chunker
+
+The owner chose these spec decisions from recommendations, so the "why" behind each one is checked here (and in the review gate / defense) instead of in the spec.
+
+- [ ] ⭐ **(why)** Why must the same input always give the same chunks? — *chunking/chunker.py*, database-design D-7
+- [ ] ⭐ **(why)** Why is `chunk_pages` pure, with embedding in W3? Which design lets an embed failure retry without re-chunking? — *chunking/chunker.py*
+- [ ] ⭐ **(code)** Size 10, overlap 2, one page of 19 words `w01…w19`. Predict every chunk. — *chunking/chunker.py* (`test_e3_*`)
+- [ ] **(what if)** Which step breaks if `token_count` is missing? — *chunking/models.py*
+- [ ] **(what if)** A 9,000-token chunk reaches the embedding API. What happens, and which rule prevents it? — *chunking/chunker.py*
+- [ ] **(code)** `chunk_pages` counts `_join([*current, piece])` instead of adding up the token counts of each piece. Why? — *chunking/chunker.py*
+- [ ] **(why)** Why count tokens with the embedding model's tokenizer, and what must change if you switch to a different embedding provider? — *chunking/tokenizer.py*
+- [ ] **(alt)** Recursive vs. semantic chunking: when would you switch, and how would you decide with evidence? — *docs/learning/02-ingestion-concepts.md*
+- [ ] **(what if)** Why might vector search still miss `MS20470AD4-5`, even though the chunker never splits it? — H4 hybrid search
+

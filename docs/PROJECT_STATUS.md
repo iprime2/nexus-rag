@@ -64,7 +64,7 @@ Cut line: [ADR-0013](adr/0013-portfolio-v1-cut-line.md); dates revised by [ADR-0
 | Step | What | AI / architecture lesson | Target |
 |---|---|---|---|
 | W1 ✅ | Text extraction + cleaning (PDF, TXT) as pure pipeline stages; ADR-0012 | Why extraction quality bounds answer quality | done |
-| W2 | Token-aware chunking → `document_chunks` (CLI `ingest`) | Chunk size trade-offs, tokens, overlap | 2026-12-22 (was 12-06) |
+| W2 🟡 | Token-aware chunking → `document_chunks` (CLI `ingest`). **W2a** pure chunker in review; **W2b** table + wrapper + CLI next. Spec: `docs/specs/w2-chunker.md` | Chunk size trade-offs, tokens, overlap | 2026-12-22 (was 12-06) |
 | W3 | Embeddings: `EmbeddingProvider` + OpenAI, batching | What embeddings are; cosine similarity | 2026-12-22 (was 12-06) |
 | W4 | Qdrant indexing + semantic search (CLI `search`) | Vector databases, HNSW, tenant filters | 2026-12-22 (was 12-13) |
 | W5 | Grounded answers with citations (CLI `ask`) | Prompting, grounding, hallucination control | 2026-12-22 (was 12-13) |
@@ -81,8 +81,10 @@ Cut line: [ADR-0013](adr/0013-portfolio-v1-cut-line.md); dates revised by [ADR-0
 - [ ] Learning notes: `docs/learning/02-ingestion-concepts.md` (steps 2.1–2.2, W1 complete; later steps as they land)
 
 ## Known issues
+- tiktoken downloads its `cl100k_base` data file on first use from `openaipublic.blob.core.windows.net` (allowed in the cloud dev environment on 2026-12-17). The D1 image must bake the file in (`TIKTOKEN_CACHE_DIR`) or allow the host.
 - The cloud development container can run Docker (started manually), but image builds there need the sandbox proxy's CA mounted as a build secret. This is a sandbox-only workaround, not part of the committed Dockerfile.
 
 ## Next recommended steps
-1. W2 under the ownership rules: lesson → owner's chunker spec → implementation → review gate → defend. Then W3, W4, W5, aiming for 2026-12-22.
-2. Still open from 2026-11-25: verify each AC's active/cancelled status on the FAA AC index; protect `main` (require both CI checks); keep answering ⭐ defense questions (2–3 per session).
+1. W2a (pure chunker): review gate → defend → merge. Then W2b (`document_chunks` migration, `chunk_document` wrapper, CLI), then W3, W4, W5, aiming for 2026-12-22.
+2. Follow-up (not scheduled, owner decision 2026-12-17): detect low-quality (garbled) text pages in W1 and flag them; re-OCR after v1.
+3. Still open from 2026-11-25: verify each AC's active/cancelled status on the FAA AC index; protect `main` (require both CI checks); keep answering ⭐ defense questions (2–3 per session).
