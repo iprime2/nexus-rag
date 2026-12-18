@@ -1,4 +1,4 @@
-"""Ingestion tables (docs/database-design.md): batches, documents, versions, jobs, job events.
+"""Ingestion tables (docs/database-design.md): batches, documents, versions, chunks, jobs, events.
 
 Patterns used throughout:
 
@@ -172,6 +172,52 @@ class DocumentVersion(Base):
     embedding_model: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(_TIMESTAMP, server_default=func.now())
     indexed_at: Mapped[datetime | None] = mapped_column(_TIMESTAMP)
+
+
+class DocumentChunk(Base):
+    """One piece of a version's text: what gets embedded, retrieved and cited.
+
+    The text lives here only, not in Qdrant (D-3). ``id`` has no default on
+    purpose: it is ``chunk_id(version_id, chunk_index)`` (D-7), so a re-run of
+    the same version produces the same IDs, and W4 reuses them as Qdrant point
+    IDs.
+    """
+
+    __tablename__ = "document_chunks"
+    __table_args__ = (
+        # Belongs to a version of the same tenant; deleting the version deletes its chunks.
+        ForeignKeyConstraint(
+            ["tenant_id", "document_version_id"],
+            ["document_versions.tenant_id", "document_versions.id"],
+            name="fk_document_chunks_version",
+            ondelete="CASCADE",
+        ),
+        # document_id is copied from the version so retrieval can filter by
+        # document without a join; this FK keeps it inside the same tenant.
+        ForeignKeyConstraint(
+            ["tenant_id", "document_id"],
+            ["documents.tenant_id", "documents.id"],
+            name="fk_document_chunks_document",
+            ondelete="CASCADE",
+        ),
+        UniqueConstraint("document_version_id", "chunk_index"),
+        CheckConstraint("chunk_index >= 0", name="chunk_index_non_negative"),
+        CheckConstraint("token_count > 0", name="token_count_positive"),
+        CheckConstraint("page_start >= 1 AND page_end >= page_start", name="page_range"),
+        Index("ix_document_chunks_tenant_version", "tenant_id", "document_version_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    tenant_id: Mapped[uuid.UUID] = mapped_column()
+    document_id: Mapped[uuid.UUID] = mapped_column()
+    document_version_id: Mapped[uuid.UUID] = mapped_column()
+    chunk_index: Mapped[int] = mapped_column(Integer)
+    content: Mapped[str] = mapped_column(Text)
+    token_count: Mapped[int] = mapped_column(Integer)
+    page_start: Mapped[int] = mapped_column(Integer)
+    page_end: Mapped[int] = mapped_column(Integer)
+    section_path: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(_TIMESTAMP, server_default=func.now())
 
 
 class IngestionJob(Base):

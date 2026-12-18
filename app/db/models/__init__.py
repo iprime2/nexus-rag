@@ -7,6 +7,7 @@ model that isn't imported here is invisible to migrations.
 from app.db.models.api_key import ApiKey
 from app.db.models.ingestion import (
     Document,
+    DocumentChunk,
     DocumentStatus,
     DocumentVersion,
     IngestionBatch,
@@ -19,6 +20,7 @@ from app.db.models.tenant import Tenant, TenantStatus
 __all__ = [
     "ApiKey",
     "Document",
+    "DocumentChunk",
     "DocumentStatus",
     "DocumentVersion",
     "IngestionBatch",
