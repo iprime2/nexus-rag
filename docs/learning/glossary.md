@@ -8,6 +8,7 @@ See `docs/PROJECT_STATUS.md` and [ADR-0014](../adr/0014-revised-v1-schedule.md) 
 | Code | Stands for | Meaning |
 |---|---|---|
 | W1–W5 | Walking-skeleton steps 1–5 | The thinnest end-to-end RAG path, run from the CLI: W1 extract text, W2 chunk, W3 embed, W4 vector search, W5 cited answer |
+| W2a / W2b | W2 parts a and b | W2a: the pure chunker (PR #27). W2b: saving chunks to Postgres + the original file to object storage + CLI `ingest` |
 | EV | Evaluation | Golden set + first measured baseline report |
 | H1–H5 | Hardening steps 1–5 | H1 upload API, H2 Celery workers, H3 DOCX/HTML extractors (cut), H4 hybrid search (after v1), H5 failure drills (after v1) |
 | Q | Query endpoint | `POST /v1/query` with streamed answers (SSE) |
@@ -72,6 +73,17 @@ See `docs/PROJECT_STATUS.md` and [ADR-0014](../adr/0014-revised-v1-schedule.md) 
 | HTTPS / TLS | HTTP Secure / Transport Layer Security | Encrypted HTTP; required so API keys aren't sent in plain text |
 | JWT | JSON Web Token | A signed login token (deferred; v1 uses API keys) |
 | ACL / RLS | Access Control List / Row-Level Security | Per-user permissions / database-enforced row filtering (deferred) |
+| Idempotency | — | Running an operation twice gives the same result as running it once. Retries become safe (W2b: delete + insert the version's chunks) |
+| Transaction | — | A group of database statements that commit together (`BEGIN` … `COMMIT`) or are all undone (`ROLLBACK`) |
+| Atomicity | The "A" in ACID | All or nothing: other readers see the state before the transaction or after it, never half of it |
+| ACID | Atomicity, Consistency, Isolation, Durability | The guarantees a database transaction gives |
+| Upsert | Update or insert | `INSERT … ON CONFLICT DO UPDATE`: insert a row, or overwrite it if the key exists. Doesn't remove rows a re-run no longer produces |
+| uuid5 | UUID version 5 | A UUID computed from a namespace + a name, so the same input always gives the same ID (chunk IDs, D-7). UUIDv7 (`new_id`) is time-based and random instead |
+| Source of truth | — | The master copy everything else is rebuilt from. For documents: the original file in object storage; chunks and vectors are derived |
+| Presigned URL | — | A short-lived link that lets one client upload or download one S3 object without credentials |
+| Orphaned object | — | A stored file no database row points at (e.g. upload succeeded, commit failed). Harmless; cleaned up later |
+| Event loop | — | The single thread that runs `async` code. Blocking work on it (file I/O, PDF parsing) stalls every request; `asyncio.to_thread` moves it to a worker thread |
+| executemany | — | One SQL statement sent with many parameter sets (one `INSERT` for all chunks) instead of one statement per row |
 | FDE | Forward Deployed Engineer | An engineer who builds and deploys solutions directly with customers |
 
 ## Aviation terms (FAA dataset)
