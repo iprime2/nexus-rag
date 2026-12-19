@@ -13,6 +13,8 @@ from app.ingestion.extraction.pdf import extract_pdf
 from app.ingestion.extraction.text import extract_txt
 
 SUPPORTED_MIME_TYPES = {"application/pdf", "text/plain"}
+# Local files (CLI) are typed by extension. Uploads (H1) will also check magic bytes.
+MIME_TYPES_BY_SUFFIX = {".pdf": "application/pdf", ".txt": "text/plain"}
 # A page needs at least this many letters/digits to count as having text.
 # Scanned pages often yield a few stray characters (page numbers, noise).
 MIN_ALNUM_PER_PAGE = 20

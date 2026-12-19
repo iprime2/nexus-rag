@@ -295,7 +295,7 @@ Tables added beyond the suggested list: `api_keys`, `ingestion_batches`, `ingest
 - Statuses for documents, versions and jobs are uppercase (`ACTIVE`, `QUEUED`, …), matching the state-machine docs; tenant status stays lowercase.
 - `ingestion_jobs → ingestion_batches` has no `ON DELETE` action: `SET NULL` on a composite key would also null `tenant_id`.
 - `documents.current_version_id` FK is added after both tables exist (circular reference); see the migration.
-- `document_chunks` arrives in step 2.7 with chunking.
+- `document_chunks` arrived with W2b (migration `08c2872510bc`). Not yet added: `search_vector` + GIN index (with H4, hybrid search) and `metadata jsonb` (when a consumer needs it). A second composite FK `(tenant_id, document_id) → documents` keeps the copied `document_id` inside the tenant.
 
 ## 5. Transaction boundaries
 

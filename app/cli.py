@@ -1,9 +1,10 @@
-"""Operator command line (tenant and API key administration).
+"""Operator command line (tenants, API keys, local ingestion and checks).
 
     uv run python -m app.cli create-tenant --slug acme --name "Acme Corp"
     uv run python -m app.cli create-api-key --tenant acme --name ci-uploader
     uv run python -m app.cli revoke-api-key <key-id>
     uv run python -m app.cli extract path/to/file.pdf
+    uv run python -m app.cli ingest path/to/file.pdf --tenant acme
     uv run python -m app.cli check-golden-set [eval/golden_set.jsonl]
 
 In Docker Compose: ``docker compose exec api python -m app.cli …``.
@@ -27,7 +28,10 @@ from app.auth.service import create_tenant, get_tenant_by_slug, issue_api_key, r
 from app.core.config import Settings, get_settings
 from app.db.session import create_engine, create_sessionmaker
 from app.evaluation.golden_set import validate_golden_set
-from app.ingestion.extraction import ExtractionError, extract_document
+from app.ingestion.chunking import TiktokenCounter
+from app.ingestion.extraction import MIME_TYPES_BY_SUFFIX, ExtractionError, extract_document
+from app.ingestion.ingest import IngestResult, ingest_file
+from app.storage.s3 import create_s3_client
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -50,6 +54,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     extract.add_argument("path", type=Path)
 
+    ingest = commands.add_parser(
+        "ingest", help="store, extract, chunk and save a local PDF or TXT file for a tenant"
+    )
+    ingest.add_argument("path", type=Path)
+    ingest.add_argument("--tenant", required=True, help="tenant slug")
+
     golden = commands.add_parser(
         "check-golden-set", help="validate the evaluation question set and print a summary"
     )
@@ -60,7 +70,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 def run_extract(path: Path) -> int:
     """Extract → clean → guard on a local file and print the result (no database)."""
-    mime = {".pdf": "application/pdf", ".txt": "text/plain"}.get(path.suffix.lower())
+    mime = MIME_TYPES_BY_SUFFIX.get(path.suffix.lower())
     if mime is None:
         print(f"error: unsupported file type {path.suffix!r} (use .pdf or .txt)", file=sys.stderr)
         return 1
@@ -94,6 +104,18 @@ def run_check_golden_set(path: Path, manifest: Path) -> int:
     print("by type: " + (", ".join(f"{t}: {n}" for t, n in sorted(by_type.items())) or "-"))
     print(f"written by owner: {by_author['owner']}, claude: {by_author['claude']}")
     return 1 if errors else 0
+
+
+def print_ingest_summary(result: IngestResult) -> None:
+    tokens = [chunk.token_count for chunk in result.chunks]
+    print(f"document id: {result.document_id}")
+    print(f"version id:  {result.version_id}")
+    print("status:      " + ("already ingested, chunks rebuilt" if result.reused else "new"))
+    print(f"pages:       {result.page_count}")
+    print(f"chunks:      {len(tokens)}")
+    if tokens:
+        average = sum(tokens) / len(tokens)
+        print(f"tokens:      min {min(tokens)}, avg {average:.0f}, max {max(tokens)}")
 
 
 async def run(args: argparse.Namespace, settings: Settings) -> int:
@@ -130,6 +152,29 @@ async def run(args: argparse.Namespace, settings: Settings) -> int:
                     print("error: key not found or already revoked", file=sys.stderr)
                     return 1
                 print(f"revoked api key {args.key_id}")
+
+            elif args.command == "ingest":
+                if not args.path.is_file():
+                    print(f"error: no such file {args.path}", file=sys.stderr)
+                    return 1
+                found = await get_tenant_by_slug(session, args.tenant)
+                if found is None:
+                    print(f"error: no tenant {args.tenant!r}", file=sys.stderr)
+                    return 1
+                try:
+                    result = await ingest_file(
+                        session,
+                        create_s3_client(settings),
+                        settings,
+                        tenant_id=found.id,
+                        path=args.path,
+                        counter=TiktokenCounter(settings.tokenizer_encoding),
+                    )
+                except ExtractionError as error:
+                    print(f"error: {error.code}: {error.message}", file=sys.stderr)
+                    return 1
+                await session.commit()  # one transaction: registration + chunks
+                print_ingest_summary(result)
         return 0
     finally:
         await engine.dispose()

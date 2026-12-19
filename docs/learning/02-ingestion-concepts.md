@@ -265,9 +265,85 @@ flowchart TD
 
 ### Exercises
 1. In `test_t3_*`, change the overlap to 0 and predict the chunks before running the test.
-2. Run the chunker with the real tokenizer on one FAA PDF (after W2b adds the CLI). Which chunk has the fewest tokens, and why?
+2. Run `ingest` (W2b) on one FAA PDF and look at the min/avg/max token line. Which chunk has the fewest tokens, and why?
 
 ### Interview questions
 - **"Why 500 tokens with 50 overlap?"** A common starting point that sits far below the 8,191-token limit and balances focus against context. I tune it with the evaluation set (Hit@5), and claim nothing until it's measured.
 - **"A retry re-runs chunking. Why no duplicate vectors?"** The chunker is deterministic, IDs are `uuid5(version_id:chunk_index)`, and the database write and Qdrant upsert overwrite by ID.
 - **"Why not semantic chunking?"** It costs an embedding per sentence, and published comparisons show inconsistent gains. Start with structure-aware recursive splitting and measure.
+
+## Walking skeleton W2b: saving chunks (idempotent and atomic)
+
+Code: `app/ingestion/chunk_store.py`, `app/ingestion/ingest.py`, CLI `ingest`, migration `08c2872510bc` · Lesson in chat 2026-12-17/18 (Q9, Q10, K1–K4).
+
+### Owner decisions (K1–K4, 2026-12-18)
+| # | Question | Decision |
+|---|---|---|
+| K1 | Where the original file goes | **Object storage** (SeaweedFS locally, S3 on AWS), like the upload API will. The raw file is the *source of truth*: chunks and vectors are derived data that can always be rebuilt from it |
+| K2 | The same file ingested twice | **Reuse** its version (found by SHA-256 checksum) and rebuild its chunks |
+| K3 | Job rows now? | **No.** Version status only; the job state machine comes with H2 (Celery) |
+| K4 | Keyword-search column now? | **No.** `search_vector` + GIN index come with H4 (hybrid search) |
+
+### Idempotency (Q9): the same run twice gives the same result
+Naive "just INSERT" adds 40 more rows on a retry. Upsert by ID (`INSERT … ON CONFLICT (id) DO UPDATE`) fixes duplicates but not **leftovers**:
+
+| `chunk_index` | Run 1 (40 chunks) | Run 2 (25 chunks, upsert only) | Result |
+|---|---|---|---|
+| 0–24 | old text | overwritten | fresh |
+| 25–39 | old text | never touched | **15 stale rows** returned by search, cut at the old boundaries |
+
+Fix: **delete the version's chunks, then insert the new ones.** Plus deterministic IDs `uuid5(version_id:chunk_index)` (D-7), so W4's Qdrant upsert overwrites the same points.
+
+### Atomicity (Q10): delete and insert in ONE transaction
+If they commit separately, a crash between them leaves the version with **zero** chunks: the document silently disappears from search. In one transaction, a crash means Postgres rolls back and readers still see the old chunks; a commit swaps them all at once. `save_chunks` therefore never commits; its caller commits once.
+
+```mermaid
+sequenceDiagram
+    participant CLI as CLI ingest
+    participant W as ingest_file
+    participant S3 as Object storage
+    participant PG as Postgres
+    CLI->>W: path, tenant
+    W->>W: read + SHA-256 + extract + chunk (worker thread)
+    W->>PG: SELECT live version by (tenant, checksum)
+    alt new file
+        W->>S3: PUT tenants/{t}/documents/{d}/{v}
+        W->>PG: INSERT document, version (PROCESSING)
+    else already ingested (K2)
+        W->>W: reuse the version
+    end
+    W->>PG: DELETE chunks of the version
+    W->>PG: INSERT all chunks (one executemany)
+    CLI->>PG: COMMIT (everything above, or nothing)
+```
+
+### How the code works
+1. **Pure steps first.** Reading, hashing, extracting and chunking happen before any write, so a file without text (`NO_TEXT_LAYER`) leaves nothing behind. They run in `asyncio.to_thread`: they block (file I/O, PDF parsing, tokenizing), and on the event loop they would stall every other request once H1 calls this from the API.
+2. **Dedupe by checksum.** The same bytes in the same tenant find the existing version (K2). Another tenant's identical file is a separate document: dedupe never crosses tenants.
+3. **Upload before the rows exist.** If the upload fails, no row points at a missing object. If the commit fails afterwards, an unreferenced object is left over: harmless and cleanable. The reverse order could leave a row pointing at nothing.
+4. **Storage key from IDs only:** `tenants/{tenant_id}/documents/{document_id}/{version_id}`. The user's filename never becomes a path (path traversal, odd characters).
+5. **`save_chunks`**: `DELETE … WHERE tenant_id AND document_version_id`, then one `INSERT` with many parameter sets. Postgres enforces the rest: composite tenant foreign keys, `UNIQUE (document_version_id, chunk_index)`, and CHECKs (`token_count > 0`, `chunk_index >= 0`, `1 <= page_start <= page_end`).
+6. The version stays `PROCESSING`. It becomes `ACTIVE` (searchable) only in W4, after its vectors are indexed. `pipeline_version` records how it was chunked (`w2/cl100k_base/500-50`) so a later chunker change can find what to re-index.
+
+**Production order differs** (docs/ingestion-workflow.md §1): the API uploads and registers first, returns `202`, and a Celery worker extracts and chunks later (H1/H2). The pieces stay the same; only who calls them changes.
+
+### What breaks if it's done wrong
+| Mistake | Symptom | Test that guards it |
+|---|---|---|
+| Insert without delete | Duplicate chunks on every retry | `test_saving_twice_gives_the_same_rows` |
+| Upsert by ID only | Stale chunks when a re-run produces fewer | `test_fewer_chunks_on_rerun_leave_no_stale_rows` |
+| Delete and insert in separate transactions | A crash leaves zero chunks | `test_a_failed_save_keeps_the_old_chunks` |
+| Random chunk IDs | Duplicate vectors on every retry (W4) | `test_same_version_and_index_give_the_same_id` |
+| Changing the ID namespace | Every stored ID changes; old Qdrant points orphaned | `test_namespace_never_changes` |
+| Plain FK on `document_version_id` instead of the composite `(tenant_id, document_version_id)` | A chunk can point at another tenant's version | `test_chunk_cannot_point_at_another_tenants_version` |
+| Dedupe without `tenant_id` | Tenant B's upload "reuses" tenant A's document | `test_same_file_in_another_tenant_is_a_separate_document` |
+| Writing before extracting | Half-registered documents for unreadable files | `test_file_without_text_writes_nothing` |
+
+### Exercises
+1. Run `docker compose up -d`, create a tenant, then `uv run python -m app.cli ingest <an FAA PDF> --tenant <slug>` twice. Predict the second output's `status:` line before running it. Then check `SELECT count(*) FROM document_chunks`.
+2. In `chunk_store.py`, move the `DELETE` after the `INSERT`. Which test fails, and why?
+
+### Interview questions
+- **"A worker retries chunking after a crash. Why no duplicates and no stale chunks?"** Delete the version's chunks and insert the new ones in one transaction, with IDs derived from version and position. Retrying replaces; it never appends.
+- **"Why keep the original file once it's chunked?"** It's the source of truth. A chunker fix or a new embedding model means re-processing, and citations need a download link. Without it you'd ask the customer to upload everything again.
+- **"Why upload to object storage before writing the database rows?"** The failure that's left over is an orphaned object (harmless and cleanable), never a row pointing at a missing file.

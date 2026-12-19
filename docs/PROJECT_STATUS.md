@@ -1,6 +1,6 @@
 # NexusRAG — Project Status
 
-_Last updated: 2026-12-16_
+_Last updated: 2026-12-18_
 
 ## Current phase
 **Walking skeleton W2–W5 (target 2026-12-22).** Mentor follow-up (PRs A–F) done; steps 2.1–2.2 and W1 done. Goal: ask questions about your own documents end to end, *then* harden ingestion. The v1 schedule was revised on 2026-12-16 (ADR-0014, accepted): v1 stays on 2027-01-17, H3 and H4 move after v1.
@@ -64,7 +64,7 @@ Cut line: [ADR-0013](adr/0013-portfolio-v1-cut-line.md); dates revised by [ADR-0
 | Step | What | AI / architecture lesson | Target |
 |---|---|---|---|
 | W1 ✅ | Text extraction + cleaning (PDF, TXT) as pure pipeline stages; ADR-0012 | Why extraction quality bounds answer quality | done |
-| W2 🟡 | Token-aware chunking → `document_chunks` (CLI `ingest`). **W2a** pure chunker in review; **W2b** table + wrapper + CLI next. Spec: `docs/specs/w2-chunker.md` | Chunk size trade-offs, tokens, overlap | 2026-12-22 (was 12-06) |
+| W2 🟡 | Token-aware chunking → `document_chunks` (CLI `ingest`). **W2a** pure chunker ✅ (#27). **W2b** in review: `document_chunks` table, idempotent + atomic `save_chunks`, checksum dedupe, original file to object storage (decisions K1–K4, 2026-12-18). Spec: `docs/specs/w2-chunker.md` | Chunk size trade-offs, tokens, overlap | 2026-12-22 (was 12-06) |
 | W3 | Embeddings: `EmbeddingProvider` + OpenAI, batching | What embeddings are; cosine similarity | 2026-12-22 (was 12-06) |
 | W4 | Qdrant indexing + semantic search (CLI `search`) | Vector databases, HNSW, tenant filters | 2026-12-22 (was 12-13) |
 | W5 | Grounded answers with citations (CLI `ask`) | Prompting, grounding, hallucination control | 2026-12-22 (was 12-13) |
@@ -85,6 +85,6 @@ Cut line: [ADR-0013](adr/0013-portfolio-v1-cut-line.md); dates revised by [ADR-0
 - The cloud development container can run Docker (started manually), but image builds there need the sandbox proxy's CA mounted as a build secret. This is a sandbox-only workaround, not part of the committed Dockerfile.
 
 ## Next recommended steps
-1. W2a (pure chunker): review gate → defend → merge. Then W2b (`document_chunks` migration, `chunk_document` wrapper, CLI), then W3, W4, W5, aiming for 2026-12-22.
+1. W2b: review gate → defend → merge. Then W3 (owner writes the embedding batcher spec), W4, W5, aiming for 2026-12-22.
 2. Follow-up (not scheduled, owner decision 2026-12-17): detect low-quality (garbled) text pages in W1 and flag them; re-OCR after v1.
 3. Still open from 2026-11-25: verify each AC's active/cancelled status on the FAA AC index; protect `main` (require both CI checks); keep answering ⭐ defense questions (2–3 per session).

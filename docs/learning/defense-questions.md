@@ -21,7 +21,8 @@ Interview-style questions about everything merged so far. **Questions only, no a
 | #12 Extraction (W1) | 0 | 5 |
 | #15–#17 Scenario, dataset, evaluation | 0 | 5 |
 | W2a Chunker | 0 | 9 |
-| **Total** | **0** | **71** |
+| W2b Saving chunks | 0 | 7 |
+| **Total** | **0** | **78** |
 
 ---
 
@@ -137,3 +138,12 @@ The owner chose these spec decisions from recommendations, so the "why" behind e
 - [ ] **(alt)** Recursive vs. semantic chunking: when would you switch, and how would you decide with evidence? — *docs/learning/02-ingestion-concepts.md*
 - [ ] **(what if)** Why might vector search still miss `MS20470AD4-5`, even though the chunker never splits it? — H4 hybrid search
 
+## W2b Saving chunks
+
+- [ ] ⭐ **(what if)** A re-run produces 25 chunks where the last run saved 40. What is in the table if you only upsert by ID, and why is that worse than an error? — *ingestion/chunk_store.py*
+- [ ] ⭐ **(what if)** The process crashes right after the `DELETE`. What do readers see if delete and insert commit separately, and what if they share one transaction? — *ingestion/chunk_store.py* (`test_a_failed_save_keeps_the_old_chunks`)
+- [ ] ⭐ **(code)** `save_chunks` has no `commit()`. Who commits, and what would break if it committed itself? — *ingestion/chunk_store.py*, *cli.py*
+- [ ] **(why)** Why is the original file uploaded *before* the document rows are written? What is left over in each failure order? — *ingestion/ingest.py*
+- [ ] **(why)** Why keep the original file in object storage after it is chunked? — *docs/learning/02-ingestion-concepts.md* (K1)
+- [ ] **(code)** Why does `ingest_file` run extraction in `asyncio.to_thread`, and what happens to other requests if it doesn't once H1 calls it? — *ingestion/ingest.py*
+- [ ] **(what if)** Tenant B ingests a PDF that tenant A already has. Which query and which index keep B from reusing A's document? — *ingestion/ingest.py* (`find_live_version`)
