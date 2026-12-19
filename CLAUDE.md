@@ -70,3 +70,25 @@ When the owner asks a question, teach the underlying engineering concept, don't 
 - `docs/adr/`: decisions and their reasons
 - `docs/learning/`: concept notes and interview prep per phase
 - `docs/learning/ownership.md`: who wrote each module and whether the owner can explain it
+
+## graphify
+
+This project has a knowledge graph at graphify-out/ with god nodes, community structure, and cross-file relationships.
+
+Rules:
+- For codebase questions, first run `graphify query "<question>"` when graphify-out/graph.json exists. Use `graphify path "<A>" "<B>"` for relationships and `graphify explain "<concept>"` for focused concepts. These return a scoped subgraph, usually much smaller than GRAPH_REPORT.md or raw grep output.
+- If graphify-out/wiki/index.md exists, use it for broad navigation instead of raw source browsing.
+- Read graphify-out/GRAPH_REPORT.md only for broad architecture review or when query/path/explain do not surface enough context.
+- After modifying code, run `graphify update .` to keep the graph current (AST-only, no API cost).
+
+## Production bar
+
+- Everything built here is meant to reach production: design and build it so it can go live without a rewrite.
+  Meet the bar in the `production-readiness` skill: targets with numbers, services that scale out, timeouts,
+  bounded retries and idempotency, graceful degradation, logs, metrics and alerts, secrets out of code,
+  reversible migrations, tested backups, and tests that include failure paths and a load test at the stated
+  capacity.
+- Size it to the targets, not beyond them: production-ready is not over-built. When no targets are given,
+  propose them with numbers and get the user's yes.
+- Only work the user labels throwaway (a spike, prototype or demo) is exempt. Before such code moves toward
+  production, list what it lacks against the bar.
