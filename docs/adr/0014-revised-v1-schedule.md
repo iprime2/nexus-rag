@@ -1,6 +1,6 @@
 # ADR-0014: Revised portfolio v1 schedule after the W2–W5 slip
 
-- **Status:** Accepted (2026-12-16)
+- **Status:** Accepted (2026-12-16); order and dates superseded by [ADR-0015](0015-roadmap-aligned-local-and-public-v1.md)
 - **Date:** 2026-12-16
 - **Deciders:** project owner
 - **Revises:** [ADR-0013](0013-portfolio-v1-cut-line.md) (its dates and the place of H3 and H4; everything else in ADR-0013 stands)

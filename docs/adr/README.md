@@ -18,7 +18,8 @@ Status values: `Proposed` → `Accepted` | `Rejected`; later `Superseded by ADR-
 | [0010](0010-two-stage-worker-pipeline.md) | Two-stage worker pipeline | Accepted |
 | [0011](0011-seaweedfs-for-local-object-storage.md) | SeaweedFS as the local S3-compatible store (refines 0005) | Accepted |
 | [0012](0012-document-extraction-and-ocr.md) | Document text extraction, cleaning and OCR | Accepted |
-| [0013](0013-portfolio-v1-cut-line.md) | Portfolio v1 cut line and target dates | Accepted (dates superseded by 0014) |
-| [0014](0014-revised-v1-schedule.md) | Revised portfolio v1 schedule after the W2–W5 slip | Accepted |
+| [0013](0013-portfolio-v1-cut-line.md) | Portfolio v1 cut line and target dates | Accepted (dates superseded by 0014; v1 split and observability moved by 0015) |
+| [0014](0014-revised-v1-schedule.md) | Revised portfolio v1 schedule after the W2–W5 slip | Accepted (order and dates superseded by 0015) |
+| [0015](0015-roadmap-aligned-local-and-public-v1.md) | Roadmap-aligned plan: local v1 in Phase 3, public v1 in Phase 6 | Accepted |
 
 Template: [template.md](template.md).

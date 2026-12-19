@@ -11,8 +11,8 @@
 | **API** (`tests/integration/api`) | FastAPI via `httpx.AsyncClient` (ASGI transport): auth, validation, error format, tenant isolation | Postgres, Redis, Qdrant, SeaweedFS; LLM and embeddings **faked** | Every PR |
 | **End-to-end** (`tests/e2e`) | Upload → worker → query through the running Compose stack | Full stack; fake or recorded providers by default, real providers behind a flag | Nightly / on demand |
 | **Failure / chaos** (`tests/e2e/failure`) | Kill workers, restart Redis, block Qdrant, inject provider 429s and 5xx | Full stack + `docker kill`/`pause`, a fault-injecting fake provider | On demand, before milestones |
-| **Load** (`tests/load`) | Batch ingestion (500 / 1,000 documents), concurrent queries (p50/p95/p99) | Full stack; Locust or k6 | Phase 7, recorded in `docs/benchmark-results.md` |
-| **Evaluation** (`evaluation/`) | Retrieval and generation quality on the versioned dataset | Real providers (costs money, so it's run deliberately) | Phase 6+, stored as `evaluation_runs` |
+| **Load** (`tests/load`) | Batch ingestion (500 / 1,000 documents), concurrent queries (p50/p95/p99); step test and soak test (§6) | Full stack with a fake-LLM mode; Locust or k6 | Roadmap Phase 7 (11 – 31 Mar), recorded in `docs/benchmark-results.md` ([ADR-0015](adr/0015-roadmap-aligned-local-and-public-v1.md)) |
+| **Evaluation** (`evaluation/`) | Retrieval and generation quality on the versioned dataset | Real providers (costs money, so it's run deliberately) | Full runs on demand from EV (Phase 3), stored as `evaluation_runs`; a **retrieval-only CI check** (recall@k, MRR) runs on every PR using question embeddings cached as fixtures, so a run costs no API calls ([ADR-0015](adr/0015-roadmap-aligned-local-and-public-v1.md)) |
 
 **Fakes over mocks for providers.** A `FakeEmbeddingProvider` returns deterministic vectors (seeded from a hash of the text) and can be configured to return 429s, 5xx or latency. A `FakeLLMProvider` streams scripted tokens. Tests exercise the real code paths and the real retry logic, not mocked-out call assertions.
 
@@ -54,3 +54,19 @@
 ## 5. Coverage policy
 
 Coverage is reported, not targeted. A hard percentage gate encourages trivial tests. Instead, **every item in the matrices above has a named test**, and PRs touching ingestion or authorization must include or update failure and security tests.
+
+## 6. Load and soak testing (roadmap Phase 7, 11 – 31 Mar 2027)
+
+Decided in [ADR-0015](adr/0015-roadmap-aligned-local-and-public-v1.md). Runs against the deployed stack with a **fake-LLM mode** and an **app-side daily token budget**, so a long run can't produce a surprise provider bill.
+
+| Part | What |
+|---|---|
+| Step test | Raise the load step by step to find the **knee** (where latency or errors start to climb) |
+| Soak test | Hold the load at **~50% of the knee** for a long run |
+| Tenants | **5 tenants, one of them noisy** |
+| Isolation | The load script asserts **0 cross-tenant hits** |
+| Scaling | A **1 / 2 / 4-worker** scaling plot |
+| Failure drills (live) | Duplicate upload, poison document, worker kill, broker restart, Qdrant down, OpenAI 429s |
+| Also in Phase 7 | Document deletion + tenant-isolation tests; H4 hybrid search + RRF as a timeboxed experiment measured against the baseline; Grafana board + 4 alerts; a "what broke and how I fixed it" report |
+
+Claims about scale use only these numbers, in the form "On [instance], with [N] workers and the fake LLM: X req/s at p95 Y ms …", never "scalable" on its own.
