@@ -1,9 +1,9 @@
 # NexusRAG — Project Status
 
-_Last updated: 2026-12-18_
+_Last updated: 2026-12-19_
 
 ## Current phase
-**Walking skeleton W2–W5 (target 2026-12-22).** Mentor follow-up (PRs A–F) done; steps 2.1–2.2 and W1 done. Goal: ask questions about your own documents end to end, *then* harden ingestion. The v1 schedule was revised on 2026-12-16 (ADR-0014, accepted): v1 stays on 2027-01-17, H3 and H4 move after v1.
+**Roadmap Phase 3: local v1 (16 Dec 2026 – 9 Jan 2027).** Mentor follow-up (PRs A–F), steps 2.1–2.2, W1 and W2 are done. The plan now follows the owner's FDE Journey roadmap ([ADR-0015](adr/0015-roadmap-aligned-local-and-public-v1.md), proposed 2026-12-19): Phase 3 builds a **local v1** on Docker Compose with NexusRAG getting full time; later roadmap phases come back to NexusRAG for metrics (Phase 5), the **public v1** on AWS (Phase 6, by 2027-02-10) and load testing, failure drills and hybrid search (Phase 7). Next: H1.
 
 ## Mentor review (2026-11-25) and follow-up plan
 A senior-FDE mentor reviewed the foundation. Strengths: typed config, structured logging, async DB + Alembic, API-key tenant auth, CAS state machine with fencing, CI, ADRs, docs. Problems, in priority order: (1) ownership gap: all code is AI-written; (2) no AI functionality yet; (3) no evaluation set; (4) no believable customer scenario or real dataset; (5) scope risk against the 15 Feb 2027 portfolio milestone (two more projects follow).
@@ -59,32 +59,45 @@ Decisions (2026-11-22): minimal API-key auth now (users/JWT in Phase 5); `pypdf`
 ### Roadmap change (owner decision, 2026-11-24): walking skeleton first
 Build a thin end-to-end RAG path early (synchronous, driven from the CLI), so the AI parts are visible and testable sooner, then harden it with the upload API, Celery and failure drills. Interfaces from the design are kept, so little is rewritten. OpenAI is the first provider for embeddings and answers (owner has a key); the provider abstraction stays.
 
-Cut line: [ADR-0013](adr/0013-portfolio-v1-cut-line.md); dates revised by [ADR-0014](adr/0014-revised-v1-schedule.md) (accepted 2026-12-16), because W2–W5 missed their 2026-12-06 and 2026-12-13 targets. Order: W2–W5 → evaluation baseline → H1, H2, then tracing → Q streaming → AWS + demo (v1). After v1: H4, then H5. H3 only if a customer corpus needs DOCX or HTML. If W2–W5 miss 2026-12-22, Q streaming moves after v1 too.
+Cut line: [ADR-0013](adr/0013-portfolio-v1-cut-line.md); dates revised by [ADR-0014](adr/0014-revised-v1-schedule.md); order and dates now set by [ADR-0015](adr/0015-roadmap-aligned-local-and-public-v1.md) (proposed 2026-12-19), aligned with the FDE Journey roadmap. Order (Phase 3, local v1): H1 (inline processing) → W3 → W4 → W5 with Langfuse tracing and SSE streaming → EV with a CI check → H2 Celery → Compose run, README, diagram, handover. Real answers and the eval baseline come before Celery because retrieval quality is the biggest unknown and the job state machine is already built and tested. Then: Phase 4 open-weight model comparison, Phase 5 Prometheus metrics, Phase 6 public v1 on AWS, Phase 7 load/soak tests, failure drills, H4 and alerts. H3 only if a customer corpus needs DOCX or HTML. **2027-02-15** stays the latest date for the public v1. No scale claims without Phase 7 numbers.
 
-| Step | What | AI / architecture lesson | Target |
+### Phase 3: local v1 (by 2027-01-09)
+
+| Step | What | Tracker item | Target |
 |---|---|---|---|
-| W1 ✅ | Text extraction + cleaning (PDF, TXT) as pure pipeline stages; ADR-0012 | Why extraction quality bounds answer quality | done |
-| W2 🟡 | Token-aware chunking → `document_chunks` (CLI `ingest`). **W2a** pure chunker ✅ (#27). **W2b** in review: `document_chunks` table, idempotent + atomic `save_chunks`, checksum dedupe, original file to object storage (decisions K1–K4, 2026-12-18). Spec: `docs/specs/w2-chunker.md` | Chunk size trade-offs, tokens, overlap | 2026-12-22 (was 12-06) |
-| W3 | Embeddings: `EmbeddingProvider` + OpenAI, batching | What embeddings are; cosine similarity | 2026-12-22 (was 12-06) |
-| W4 | Qdrant indexing + semantic search (CLI `search`) | Vector databases, HNSW, tenant filters | 2026-12-22 (was 12-13) |
-| W5 | Grounded answers with citations (CLI `ask`) | Prompting, grounding, hallucination control | 2026-12-22 (was 12-13) |
-| EV | Evaluation set (30–50 owner-verified questions) + baseline report | Measuring RAG quality | 2026-12-29 (was 12-20) |
-| H1 | Object storage + upload API (202, dedupe) | Streaming uploads, idempotent registration | 2027-01-05 (was 01-03) |
-| H2 | Celery workers, leases, sweeper | At-least-once delivery in practice | 2027-01-05 (was 01-03) |
-| TR | Langfuse tracing for retrieval and generation (after H2, ADR-0013's 12-13 checkpoint) | Tracing LLM calls | 2027-01-05 (was 12-20) |
-| H3 | DOCX/HTML extractors, deep validation | Untrusted input handling | after v1, only if needed (cut, ADR-0014) |
-| H4 | Keyword search + RRF hybrid (reranker deferred, ADR-0013) | Hybrid retrieval, measured against the baseline | first after v1 (was 01-10, ADR-0014) |
-| Q | `POST /v1/query` with streamed answers (SSE) | Streaming LLM output; citations at the end of the stream | 2027-01-12 (was 01-10) |
-| D1 | One AWS deployment over HTTPS + demo video + README results | Deploying to a customer-like environment; TLS | 2027-01-17 (**v1**) |
-| H5 | Failure drills (F1–F3, F5, F9, F12) | Proving reliability | after v1, after H4 |
+| W1 ✅ | Text extraction + cleaning (PDF, TXT) as pure pipeline stages; ADR-0012 | – | done |
+| W2 ✅ | Token-aware chunking (W2a, #27) → `document_chunks`, idempotent + atomic `save_chunks`, checksum dedupe, original file to object storage, CLI `ingest` (W2b, #28) | – | done 2026-12-19 |
+| H1 | `POST /v1/documents` + `GET /v1/documents/{id}`: store the file, dedupe, size and type limits, process **inline** with the existing ingest pipeline. Tests: duplicate (also two at once), too large, wrong type, other tenant gets 404, poison PDF ends failed with no crash | l3-1 | Tue 2026-12-22 |
+| W3 | Embedding batcher (owner's spec): `EmbeddingProvider` + OpenAI + a deterministic fake that can inject 429s | – | Sat 2026-12-26 |
+| W4 | Qdrant indexing + tenant-filtered search (owner's spec), CLI `search`. Tests: tenant A never sees B; Qdrant down gives a clear error and readiness fails | l3-3 | Tue 2026-12-29 |
+| W5 | Cited answers (owner's spec: prompt assembly + citation parser), CLI `ask` + `POST /v1/query`, Langfuse traces for embedding and generation, then SSE streaming with citations at the end of the stream. A fake LLM (latency, 429s, timeouts) for tests | l3-4 | Sat 2027-01-02 |
+| EV | 30 owner-verified questions in `eval/golden_set.jsonl` (empty today), metric functions (owner's spec: recall@k, MRR), a real baseline report, and a CI check running retrieval-only metrics on question embeddings cached as fixtures (no API cost per run) | l3-6 | Mon 2027-01-04 |
+| H2 | Celery: upload returns 202, workers run jobs through the existing state machine, a reconciler re-queues stuck jobs. Tests: worker killed mid-job (lease, fencing, no duplicate chunks), broker restart loses no job, poison document dead-lettered | l3-2 | Wed 2027-01-06 |
+| Local v1 | One-command Docker Compose run, README (local results, real eval numbers), C4 container diagram, test summary; handover doc with a short adoption plan and a 5-minute demo script, on the local version | l3-5, l3-8 | Fri 2027-01-08 |
+| – | Buffer | – | Sat 2027-01-09 |
+| H3 | DOCX/HTML extractors, deep validation | – | only if a corpus needs it |
+
+### After Phase 3
+| Roadmap phase | NexusRAG work |
+|---|---|
+| Phase 4 (10 – 20 Jan) | Swap an open-weight model in behind the same interface and compare quality, speed and cost |
+| Phase 5 (21 Jan – 3 Feb) | A Prometheus `/metrics` endpoint (HTTP latency and errors by route, jobs by state, queue depth and oldest-job age, OpenAI latency, 429s and tokens, Qdrant search latency); `request_id`, `tenant_id`, `job_id` on every log line, workers too |
+| Phase 6 (4 – 17 Feb) | **Public v1 by 2027-02-10**: AWS deploy over HTTPS (ECR + ECS), secrets, tiktoken file baked into the image, AWS budget alarm, CloudWatch, a one-page customer security note, 2-minute demo |
+| Phase 7 (11 – 31 Mar) | Load and soak test with a fake-LLM mode and an app-side daily token budget (step test to find the knee, soak at ~50% of it, 5 tenants with one noisy, 0 cross-tenant hits asserted by the load script, 1/2/4-worker scaling plot); live failure drills (duplicate upload, poison document, worker kill, broker restart, Qdrant down, OpenAI 429s); document deletion + tenant-isolation tests; H4 hybrid search + RRF as a measured experiment against the baseline (timeboxed); Grafana board + 4 alerts; a "what broke and how I fixed it" report |
+
+### Checkpoints (ADR-0015)
+- **Every Sunday:** if more than one step behind, cut in this order: (1) the CI eval check becomes a manual run, (2) streaming moves to Phase 6, (3) docs shrink to the README. Never cut: cited answers, eval numbers, the local demo.
+- **2027-01-04:** W5 + EV done.
+- **2027-01-09:** local v1.
+- **2027-02-10:** public v1 (latest 2027-02-15).
 
 - [ ] Learning notes: `docs/learning/02-ingestion-concepts.md` (steps 2.1–2.2, W1 complete; later steps as they land)
 
 ## Known issues
-- tiktoken downloads its `cl100k_base` data file on first use from `openaipublic.blob.core.windows.net` (allowed in the cloud dev environment on 2026-12-17). The D1 image must bake the file in (`TIKTOKEN_CACHE_DIR`) or allow the host.
+- tiktoken downloads its `cl100k_base` data file on first use from `openaipublic.blob.core.windows.net` (allowed in the cloud dev environment on 2026-12-17). The public v1 image (Phase 6) must bake the file in (`TIKTOKEN_CACHE_DIR`) or allow the host.
 - The cloud development container can run Docker (started manually), but image builds there need the sandbox proxy's CA mounted as a build secret. This is a sandbox-only workaround, not part of the committed Dockerfile.
 
 ## Next recommended steps
-1. W2b: review gate → defend → merge. Then W3 (owner writes the embedding batcher spec), W4, W5, aiming for 2026-12-22.
+1. Review and accept ADR-0015. Then **H1** (tracker item l3-1, target Tue 2026-12-22): the lesson starts by checking what the owner took from l3-1's learning resources. Then W3 (owner writes the embedding batcher spec), W4, W5, EV, aiming for the 2027-01-04 checkpoint.
 2. Follow-up (not scheduled, owner decision 2026-12-17): detect low-quality (garbled) text pages in W1 and flag them; re-OCR after v1.
 3. Still open from 2026-11-25: verify each AC's active/cancelled status on the FAA AC index; protect `main` (require both CI checks); keep answering ⭐ defense questions (2–3 per session).

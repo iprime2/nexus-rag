@@ -141,7 +141,7 @@ Multiple containers on one laptop are **not** high availability, and the documen
 
 ## 8. Observability
 
-**v1 scope ([ADR-0013](adr/0013-portfolio-v1-cut-line.md)):** structured logs plus **Langfuse** for LLM traces (each retrieval and generation call, with tokens and cost) and evaluation scores linked to eval runs. Self-hosted vs. cloud Langfuse is decided in that step. The OpenTelemetry, Prometheus and Grafana setup below comes **after v1**, with the AWS deployment.
+**v1 scope ([ADR-0015](adr/0015-roadmap-aligned-local-and-public-v1.md)):** structured logs plus **Langfuse** for LLM traces (embedding and generation calls, with tokens and cost, added in W5) and evaluation scores linked to eval runs. Self-hosted vs. cloud Langfuse is decided in that step. A Prometheus `/metrics` endpoint comes in **roadmap Phase 5** (21 Jan – 3 Feb 2027): HTTP latency and errors by route, jobs by state, queue depth and oldest-job age, OpenAI latency, 429s and tokens, Qdrant search latency, plus `request_id`, `tenant_id` and `job_id` on every log line, workers too. Grafana and alerts come in **roadmap Phase 7** (11 – 31 Mar 2027).
 
 - **Metrics (after v1):** listed in the ingestion and retrieval workflows. System metrics come from exporters (postgres_exporter, redis_exporter, Qdrant's native `/metrics`, cAdvisor). Grafana dashboards: *Ingestion*, *Query*, *Dependencies*, *Cost*.
 - **Logs:** JSON via `structlog`, with `request_id`, `tenant_id`, `job_id`, `document_id`, `attempt`, `worker_id` bound as context. The correlation ID travels from HTTP → Celery task headers → provider calls.

@@ -40,7 +40,7 @@ flowchart LR
 | Background processing | Celery, Redis |
 | Data | PostgreSQL (SQLAlchemy 2, Alembic), Qdrant, S3 (SeaweedFS locally) |
 | AI | OpenAI, Anthropic, AWS Bedrock (behind provider interfaces); optional reranker |
-| Observability | v1: structured logs, Langfuse (LLM traces and eval scores). After v1: OpenTelemetry, Prometheus, Grafana ([ADR-0013](docs/adr/0013-portfolio-v1-cut-line.md)) |
+| Observability | v1: structured logs, Langfuse (LLM traces and eval scores). Prometheus `/metrics` in roadmap Phase 5; Grafana and alerts in roadmap Phase 7 ([ADR-0015](docs/adr/0015-roadmap-aligned-local-and-public-v1.md)) |
 | Infrastructure | Docker Compose (local), AWS ECS / ECR / S3 / Secrets Manager / CloudWatch, Terraform |
 
 The long-term vision diagram (including graph retrieval, agents and self-hosted models) is in [docs/diagrams/reference-architecture-vision.webp](docs/diagrams/reference-architecture-vision.webp). Those components are **deliberately deferred** until evaluation evidence justifies them; see [ADR-0009](docs/adr/0009-scope-relative-to-reference-diagram.md).

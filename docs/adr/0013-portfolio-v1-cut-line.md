@@ -1,6 +1,6 @@
 # ADR-0013: Portfolio v1 cut line and target dates
 
-- **Status:** Accepted (2026-11-25); dates superseded by [ADR-0014](0014-revised-v1-schedule.md) (2026-12-16)
+- **Status:** Accepted (2026-11-25); dates superseded by [ADR-0014](0014-revised-v1-schedule.md) (2026-12-16); v1 split into local v1 and public v1, and observability moved to Phase 5, by [ADR-0015](0015-roadmap-aligned-local-and-public-v1.md)
 - **Date:** 2026-11-25
 - **Deciders:** project owner
 
