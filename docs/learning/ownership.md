@@ -51,7 +51,7 @@ _Baseline set 2026-11-25 (mentor review): 32 modules, 0 owner-written. Owner con
 | `db/models/tenant.py` | `tenants` table | #7 (1.5) | Claude | — | not yet |
 | `db/models/api_key.py` | `api_keys` table | #10 (2.1) | Claude | — | not yet |
 | `db/models/ingestion.py` | Batches, documents, versions, jobs, job events; composite FKs; partial unique indexes | #11 (2.2) | Claude | — | not yet |
-| ↳ `DocumentChunk` + migration `08c2872510bc` | `document_chunks`: tenant FKs, `UNIQUE (version, chunk_index)`, CHECKs | W2b | Claude | **decisions** K1–K4 chosen (K1 after asking what production does; K2–K4 from recommendations, 2026-12-18); lesson Q9 ✅ (with correction), Q10 ❌ then corrected; plan and tests by Claude | not yet |
+| ↳ `DocumentChunk` + migration `08c2872510bc` | `document_chunks`: tenant FKs, `UNIQUE (version, chunk_index)`, CHECKs | W2b | Claude | **decisions** K1–K4 chosen (K1 after asking what production does; K2–K4 from recommendations, 2026-12-18); lesson Q9 ✅ (with correction), Q10 ❌ then corrected; plan and tests by Claude; review gate R1 ✅, R2 and R3 partly right with corrections (2026-12-18); **defended** 2026-12-19: D2 (uuid5 IDs) and D3 (write order across S3 and Postgres) restated in own words after the answers were given; D1 (tenant filter in the dedupe query, code-reading) answer given at hint-ladder step 4 | not yet (answers were given) |
 
 ## Ingestion (`app/ingestion/`)
 
@@ -69,7 +69,7 @@ _Baseline set 2026-11-25 (mentor review): 32 modules, 0 owner-written. Owner con
 | `ingestion/chunking/chunker.py` | Recursive, token-aware chunking; overlap; tail rule | W2a | Claude | **spec decisions chosen** from Claude's recommendations (2026-12-17); spec text and tests written by Claude; review gate R1–R3 answered **by Claude** at the owner's request (hint-ladder step 4); **defended** 2026-12-17 (D1, D3 with up-front hints; D2 after a worked example) | not yet (hints were used) |
 | `ingestion/chunking/models.py` | `Chunk`, `ChunkingSettings` (validated) | W2a | Claude | as above | not yet |
 | `ingestion/chunking/tokenizer.py` | `TokenCounter` protocol, tiktoken `cl100k_base` | W2a | Claude | as above | not yet |
-| `ingestion/chunk_store.py` | `chunk_id` (uuid5, D-7); `save_chunks`: delete + insert in the caller's transaction | W2b | Claude | **decisions** K1–K4 chosen (K1 after asking what production does; K2–K4 from recommendations, 2026-12-18); lesson Q9 ✅ (with correction), Q10 ❌ then corrected; plan and tests by Claude | not yet |
+| `ingestion/chunk_store.py` | `chunk_id` (uuid5, D-7); `save_chunks`: delete + insert in the caller's transaction | W2b | Claude | **decisions** K1–K4 chosen (K1 after asking what production does; K2–K4 from recommendations, 2026-12-18); lesson Q9 ✅ (with correction), Q10 ❌ then corrected; plan and tests by Claude; review gate R1 ✅, R2 and R3 partly right with corrections (2026-12-18); **defended** 2026-12-19: D2 (uuid5 IDs) and D3 (write order across S3 and Postgres) restated in own words after the answers were given; D1 (tenant filter in the dedupe query, code-reading) answer given at hint-ladder step 4 | not yet (answers were given) |
 | `ingestion/ingest.py` | Checksum dedupe (K2), upload to object storage (K1), extract → chunk → save | W2b | Claude | as above | not yet |
 
 ## Evaluation (`app/evaluation/`)

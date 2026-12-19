@@ -40,6 +40,7 @@ Whenever you design, write or change code:
 **Decisions stay with the owner.** When the owner says "just do it", Claude presents options with a recommendation and lets the owner choose; it never makes a design decision silently.
 
 **Hint ladder** (when the owner is stuck on a spec, review or defense question): 1) a guiding question → 2) the docs or API to look at → 3) a worked example of a *similar* problem → 4) the answer, with an explanation the owner then restates in their own words.
+**Speed rule (owner preference, 2026-12-19):** at most two hint rounds per question. On the third round, or when the owner says they are stuck, give the full answer with its explanation directly: no more hints and no "try again". A restatement is still welcome but optional, and `ownership.md` records that the answer was given.
 
 **Recommendations while learning (owner preference, 2026-12-17):** every review-gate and defense question comes with a **"where to look"** pointer and a **guiding hint** (hint-ladder steps 1–2) up front. Any question that involves a choice (design, trade-off, "what would you do") also comes with Claude's **recommendation and its reason**. Prediction and code-reading questions don't come with the answer up front: the owner answers first, then gets the full explanation. Use diagrams for flows (Mermaid in docs, narrow step tables in chat).
 
