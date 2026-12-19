@@ -14,6 +14,8 @@ See `docs/PROJECT_STATUS.md` and [ADR-0014](../adr/0014-revised-v1-schedule.md) 
 | Q | Query endpoint | `POST /v1/query` with streamed answers (SSE) |
 | D1 | Deployment 1 | One AWS deployment over HTTPS + demo video; finishing it is **v1** |
 | v1 | Version 1 | The first portfolio-ready release (ADR-0013, dates in ADR-0014) |
+| L1–L5 | H1 lessons 1–5 | L1 streaming and the size limit, L2 real file type (magic bytes), L3 two identical uploads at once, L4 404 vs 403 for another tenant, L5 poison PDF fails safely |
+| U1–U3 | H1 upload decisions 1–3 | Upload format, type mismatch, duplicate response (see `02-ingestion-concepts.md` → H1) |
 | PR A–F | Mentor follow-up PRs | The six PRs (#13–#18) after the 2026-11-25 mentor review |
 
 ## RAG and AI terms
@@ -84,6 +86,26 @@ See `docs/PROJECT_STATUS.md` and [ADR-0014](../adr/0014-revised-v1-schedule.md) 
 | Orphaned object | — | A stored file no database row points at (e.g. upload succeeded, commit failed). Harmless; cleaned up later |
 | Event loop | — | The single thread that runs `async` code. Blocking work on it (file I/O, PDF parsing) stalls every request; `asyncio.to_thread` moves it to a worker thread |
 | executemany | — | One SQL statement sent with many parameter sets (one `INSERT` for all chunks) instead of one statement per row |
+| ASGI | Asynchronous Server Gateway Interface | The contract between a Python async server (uvicorn) and an app (Starlette/FastAPI): the request arrives as messages via `receive()` |
+| OOM | Out Of Memory | The kernel kills a process that uses too much RAM; every request on it dies |
+| Content-Length | HTTP header | The body size the **client** claims. Can be missing (chunked uploads), so never the only size guard |
+| Chunked transfer | `Transfer-Encoding: chunked` | The body is sent in pieces without a total size up front |
+| 413 / 415 | HTTP statuses | `413 Content Too Large` (over the size limit) / `415 Unsupported Media Type` (type not allowed) |
+| Streaming | — | Handling a body piece by piece as it arrives instead of loading it whole (`request.stream()`) |
+| Backpressure | — | A slow consumer makes the producer slow down: uvicorn stops reading the socket, TCP slows the client, memory stays bounded |
+| Slowloris | — | An attack that holds connections open by sending bytes very slowly; defeated by a read deadline |
+| multipart/form-data | — | The HTML form upload format: parts separated by a `boundary` string, each with its own headers. Parsed by `python-multipart` |
+| Magic bytes | File signature | Fixed bytes at the start of a file that identify its format (PDF: `%PDF-`) |
+| Allowlist / denylist | — | Accept only known-good values / block known-bad ones. Allowlists fail safe; denylists always miss something |
+| Stored XSS | Stored Cross-Site Scripting | Uploaded content later rendered by a browser as HTML, running the attacker's script |
+| TOCTOU | Time Of Check To Time Of Use | A race where a check ("does it exist?") is stale by the time you act on it. Also called check-then-act |
+| Partial unique index | — | A Postgres unique index with a `WHERE` (e.g. only live versions), so the rule applies to some rows only |
+| Unique violation | SQLSTATE 23505 | Postgres refusing a duplicate key; arrives in SQLAlchemy as `IntegrityError` |
+| Flush | SQLAlchemy | Sending pending INSERT/UPDATE statements to the database inside the transaction, before `COMMIT` |
+| Idempotent create | — | Creating the same thing twice returns the existing one instead of an error or a copy (H1 duplicate → `200`) |
+| IDOR / BOLA | Insecure Direct Object Reference / Broken Object Level Authorization | Fetching a resource by ID without checking it belongs to the caller. OWASP API Top 10 #1 |
+| OWASP | Open Worldwide Application Security Project | Publishes the Top 10 lists of common web and API security risks |
+| Oracle (security) | — | A response difference that leaks a secret, e.g. 403 vs 404 revealing which IDs exist |
 | FDE | Forward Deployed Engineer | An engineer who builds and deploys solutions directly with customers |
 
 ## Aviation terms (FAA dataset)
