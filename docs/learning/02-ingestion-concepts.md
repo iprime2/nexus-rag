@@ -347,3 +347,90 @@ sequenceDiagram
 - **"A worker retries chunking after a crash. Why no duplicates and no stale chunks?"** Delete the version's chunks and insert the new ones in one transaction, with IDs derived from version and position. Retrying replaces; it never appends.
 - **"Why keep the original file once it's chunked?"** It's the source of truth. A chunker fix or a new embedding model means re-processing, and citations need a download link. Without it you'd ask the customer to upload everything again.
 - **"Why upload to object storage before writing the database rows?"** The failure that's left over is an orphaned object (harmless and cleanable), never a row pointing at a missing file.
+
+## Hardening H1: the upload API (in progress)
+
+Scope ([ADR-0015](../adr/0015-roadmap-aligned-local-and-public-v1.md), tracker l3-1, target 2026-12-22): `POST /v1/documents` + `GET /v1/documents/{id}`, store the file, dedupe, size and type limits, process **inline** with `ingest_file`. Code: not built yet · Lessons in chat 2026-12-19 (L1–L4, Q1–Q8).
+
+### Owner decisions so far
+| # | Question | Decision | Why |
+|---|---|---|---|
+| U1 | Upload format | **Streaming multipart**: feed `request.stream()` into `python-multipart`'s low-level parser and count, hash and sniff each file part as it arrives | Matches the approved design (`api-specification.md` multipart; `ingestion-workflow.md` stage 1 "streamed, never fully in memory"), so no ADR. Enforces the limit mid-stream. Rejected: raw body (changes the API spec, needs an ADR), FastAPI `UploadFile` (parses the whole form to disk before the handler can check the size) |
+| U2 | Filename / Content-Type disagree with the bytes | **The bytes decide.** The claimed type is logged next to the detected one, and the response carries `detected_type` | The bytes are the only signal we can check. Rejecting on client claims blocks honest users (`report.PDF`, `application/octet-stream`) and stops no attacker |
+| U3 | Response for a duplicate upload | **`200` with the existing document** (`"outcome": "duplicate"`); a new document gets **`201`** (`"outcome": "created"`) | Idempotent create: a double-click or a retry after a timeout is harmless. Matches the batch spec's `duplicate` outcome. Rejected: `409` (every client needs special code for a non-error) |
+
+Already decided elsewhere: **50 MB per file**, configurable (requirement A-5) · **404 for other tenants' resources** ([ADR-0008](../adr/0008-tenant-isolation-strategy.md) point 5) · inline processing until H2 (ADR-0015).
+Still open: L5 (does a failed upload leave a `FAILED` version or no row?), an upload deadline, the response shape, the limit in config.
+
+### L1: streaming and the size limit
+- **Naive:** `body = await request.body()` then `if len(body) > LIMIT`. The whole body is in RAM (briefly about 2×, because Starlette joins the pieces) before the check runs, and the server waits for every byte. Size × concurrency → OOM kill → every tenant's requests on that process die.
+- **`Content-Length` can't be the guard:** chunked uploads don't send it, the client writes it, and it measures the whole multipart body, not the file. Use it only as a cheap early reject.
+- **Fix:** count bytes while streaming to a temp file and stop at the first piece past the limit → `413 Content Too Large`. Memory stays at about one piece per request.
+- **Boundary:** `if total > LIMIT` accepts a file of exactly `LIMIT` bytes; `>=` would reject it (off-by-one). Test both `LIMIT` (accepted) and `LIMIT + 1` (413).
+- Layers: early reject on `Content-Length` → byte count in the app → reverse-proxy limit (nginx / ALB) in Phase 6.
+
+**How `request.stream()` works:** pull-based. uvicorn reads the socket (up to about 64 KiB at a time) and passes ASGI messages `{"body": …, "more_body": …}`; Starlette's async generator yields each `body`. Piece sizes depend on the network (1 byte to about 64 KiB). If the app is slow, uvicorn stops reading the socket (backpressure), so memory stays bounded. The stream can be read once. There is no read deadline by default (slowloris), so H1 needs one. Our only middleware (`request_context.py`) is pure ASGI and doesn't read the body.
+
+**How `python-multipart` fits:** a state machine. `parser.write(piece)` takes pieces of any size and fires callbacks (`on_part_begin`, `on_header_*`, `on_part_data`, `on_part_end`, `on_end`). It handles a boundary split across two pieces, which is why we don't write our own. Callbacks are synchronous, so they only record events and the async loop handles them (the same pattern Starlette uses).
+
+TypeScript equivalent: `for await (const chunk of req)` with busboy / Multer `limits.fileSize`.
+
+### L2: the real file type (magic bytes)
+- Extension and `Content-Type` are written by the client (browsers guess from the extension). `MIME_TYPES_BY_SUFFIX` is fine for the CLI, not for uploads.
+- **Magic bytes:** PDF starts with `%PDF-` (`25 50 44 46 2D`). Plain text has no signature: no NUL bytes in the first KiB and valid UTF-8.
+- **Allowlist** (PDF, TXT), not a denylist → `415 Unsupported Media Type`, code `UNSUPPORTED_TYPE`.
+- **Buffer before deciding:** pieces can be tiny (`b"%PD"`), so collect the first 8 KiB, or the whole file if it is smaller, then sniff once.
+- **Magic bytes are a type gate, not a security check.** An attacker can start any file with `%PDF-`. Safety comes from strict parsing (`extract_pdf` turns `PdfReadError` into `CORRUPT_DOCUMENT`), never executing content, parser limits, and safe serving headers later (`X-Content-Type-Options: nosniff`, `Content-Disposition: attachment`). A valid PDF is not automatically a safe one.
+
+### L3: two identical uploads at once
+Already in the repo: `find_live_version` (`ingest.py:70`) and the partial unique index `uq_document_versions_tenant_checksum_live` on `(tenant_id, checksum_sha256)` for live versions (`models/ingestion.py:149`). Missing: turning the index's refusal into a "duplicate" answer (today the loser gets a 500).
+
+```mermaid
+sequenceDiagram
+    participant A as Request A
+    participant B as Request B
+    participant PG as Postgres
+    A->>PG: SELECT live version (tenant, checksum) → none
+    B->>PG: SELECT live version (tenant, checksum) → none
+    A->>PG: INSERT version (flush, not committed)
+    B->>PG: INSERT version → waits for A
+    A->>PG: COMMIT
+    PG-->>B: unique_violation (IntegrityError)
+    B->>PG: ROLLBACK, re-read the winner
+    B-->>B: 200 "duplicate" with A's document_id
+```
+
+- **Check-then-act (TOCTOU):** the "does it exist?" answer is stale by the time you act on it.
+- **Why not `asyncio.Lock`:** it only works inside one process. The unique index works across any number of API containers.
+- **Postgres waits:** an INSERT that clashes with an uncommitted row blocks until that transaction ends. If A commits, B gets `unique_violation`. If A rolls back, B's INSERT succeeds.
+- **Three bugs to avoid:** (1) treating every `IntegrityError` as a duplicate. Check `error.orig.diag.constraint_name` (psycopg 3) and re-raise anything else. (2) Assuming the re-read finds a row (`existing` can be `None`). (3) Wrapping only `commit()`: SQLAlchemy sends the INSERT at `flush()` (`ingest.py:152`), so the error comes from inside `ingest_file`.
+- The loser leaves an orphaned S3 object (accepted in W2b, cleanable).
+
+### L4: 404, not 403, for another tenant (questions Q7, Q8 open)
+- **IDOR / BOLA:** fetching by ID alone (`session.get(Document, id)`) returns another tenant's document. OWASP API Top 10, number 1.
+- **403 is an oracle:** it confirms the ID exists. UUIDv7 IDs start with a timestamp, so an unguessable ID is never the security; the check is.
+- **Fix:** put the tenant in the query (`WHERE id = :id AND tenant_id = :tenant`), and `None` → one identical 404. `tenant_id` comes from the API key (`CurrentTenant`), never from the request.
+- The test compares the **bodies** of "other tenant's ID" and "random ID", not just the status codes.
+
+### Planned tests (to write first)
+Exactly `LIMIT` accepted, `LIMIT + 1` → 413 with no `Content-Length` and no temp file left · a valid PDF fed in 1-byte pieces is accepted · wrong type → 415 · a renamed file is typed by its bytes · duplicate → 200 with the same `document_id` · two uploads at once → one document, one `created`, one `duplicate` (real Postgres) · a non-checksum `IntegrityError` is not reported as a duplicate · other tenant → 404 with a body identical to a random ID's · poison PDF ends failed with no crash (L5).
+
+### Check-question results (honest record)
+| Q | Topic | Result |
+|---|---|---|
+| Q1 | Naive `request.body()` with 200 MB | (a) ✅; (b) memory ✅, time cost missed |
+| Q2 | `>` vs `>=` at exactly the limit | ❌ reversed; full answer given |
+| Q3 | Detector on a 3-byte first piece | (a) ✅; (b) ❌ (proposed the NUL check); answer given; restated as "if smaller than 8 KB", partly right, corrected |
+| Q4 | What magic bytes protect | stuck → full answer given; restatement ("pypdf validates") mostly right, corrected: valid ≠ safe |
+| Q5 | INSERT against an uncommitted duplicate | (a) partly right ("might wait": it always waits); (b) ✅ |
+| Q6 | Bug in the duplicate handler | `existing` may be `None` ✅; catch-all `IntegrityError` → answer given |
+
+### Interview questions
+- **"How do you enforce an upload size limit?"** Count bytes while streaming and stop at the first piece past the limit; `Content-Length` is only an early reject because it can be missing and the client writes it. Add a proxy limit in front.
+- **"How do you know a file's real type?"** Magic bytes against an allowlist, buffered so piece boundaries don't matter. It's a routing gate, not malware detection; strict parsing and never executing or rendering the content give the safety.
+- **"Two identical uploads arrive at the same moment. What happens?"** Both pass the lookup; the partial unique index lets one win. The loser waits, gets `unique_violation` for that named constraint, rolls back, re-reads the winner and answers `200 duplicate`.
+- **"Why 404 instead of 403 for another tenant's document?"** 403 confirms the ID exists. With the tenant in the `WHERE` clause, "missing" and "not yours" are the same code path and the same response.
+
+### Exercises
+1. In a Python shell: `b"%PD".startswith(b"%PDF-")`. Then write the 3-line buffer loop that fixes it.
+2. Open two `psql` sessions. In session 1, `BEGIN;` and insert a version; in session 2, insert the same `(tenant_id, checksum)`. Watch session 2 wait, then `COMMIT` or `ROLLBACK` session 1 and predict what session 2 prints each time.
