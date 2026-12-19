@@ -1,6 +1,6 @@
 # ADR-0015: Roadmap-aligned plan: local v1 in Phase 3, public v1 in Phase 6
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-19)
 - **Date:** 2026-12-19
 - **Deciders:** project owner, with the owner's FDE mentor (agreed 2026-12-19)
 - **Supersedes:** the order and dates of [ADR-0014](0014-revised-v1-schedule.md); splits the v1 of [ADR-0013](0013-portfolio-v1-cut-line.md) into a local v1 and a public v1, and moves observability to Phase 5

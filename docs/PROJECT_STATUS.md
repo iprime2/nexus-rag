@@ -3,7 +3,7 @@
 _Last updated: 2026-12-19_
 
 ## Current phase
-**Roadmap Phase 3: local v1 (16 Dec 2026 – 9 Jan 2027).** Mentor follow-up (PRs A–F), steps 2.1–2.2, W1 and W2 are done. The plan now follows the owner's FDE Journey roadmap ([ADR-0015](adr/0015-roadmap-aligned-local-and-public-v1.md), proposed 2026-12-19): Phase 3 builds a **local v1** on Docker Compose with NexusRAG getting full time; later roadmap phases come back to NexusRAG for metrics (Phase 5), the **public v1** on AWS (Phase 6, by 2027-02-10) and load testing, failure drills and hybrid search (Phase 7). Next: H1.
+**Roadmap Phase 3: local v1 (16 Dec 2026 – 9 Jan 2027).** Mentor follow-up (PRs A–F), steps 2.1–2.2, W1 and W2 are done. The plan now follows the owner's FDE Journey roadmap ([ADR-0015](adr/0015-roadmap-aligned-local-and-public-v1.md), accepted 2026-12-19): Phase 3 builds a **local v1** on Docker Compose with NexusRAG getting full time; later roadmap phases come back to NexusRAG for metrics (Phase 5), the **public v1** on AWS (Phase 6, by 2027-02-10) and load testing, failure drills and hybrid search (Phase 7). Next: H1.
 
 ## Mentor review (2026-11-25) and follow-up plan
 A senior-FDE mentor reviewed the foundation. Strengths: typed config, structured logging, async DB + Alembic, API-key tenant auth, CAS state machine with fencing, CI, ADRs, docs. Problems, in priority order: (1) ownership gap: all code is AI-written; (2) no AI functionality yet; (3) no evaluation set; (4) no believable customer scenario or real dataset; (5) scope risk against the 15 Feb 2027 portfolio milestone (two more projects follow).
@@ -59,7 +59,7 @@ Decisions (2026-11-22): minimal API-key auth now (users/JWT in Phase 5); `pypdf`
 ### Roadmap change (owner decision, 2026-11-24): walking skeleton first
 Build a thin end-to-end RAG path early (synchronous, driven from the CLI), so the AI parts are visible and testable sooner, then harden it with the upload API, Celery and failure drills. Interfaces from the design are kept, so little is rewritten. OpenAI is the first provider for embeddings and answers (owner has a key); the provider abstraction stays.
 
-Cut line: [ADR-0013](adr/0013-portfolio-v1-cut-line.md); dates revised by [ADR-0014](adr/0014-revised-v1-schedule.md); order and dates now set by [ADR-0015](adr/0015-roadmap-aligned-local-and-public-v1.md) (proposed 2026-12-19), aligned with the FDE Journey roadmap. Order (Phase 3, local v1): H1 (inline processing) → W3 → W4 → W5 with Langfuse tracing and SSE streaming → EV with a CI check → H2 Celery → Compose run, README, diagram, handover. Real answers and the eval baseline come before Celery because retrieval quality is the biggest unknown and the job state machine is already built and tested. Then: Phase 4 open-weight model comparison, Phase 5 Prometheus metrics, Phase 6 public v1 on AWS, Phase 7 load/soak tests, failure drills, H4 and alerts. H3 only if a customer corpus needs DOCX or HTML. **2027-02-15** stays the latest date for the public v1. No scale claims without Phase 7 numbers.
+Cut line: [ADR-0013](adr/0013-portfolio-v1-cut-line.md); dates revised by [ADR-0014](adr/0014-revised-v1-schedule.md); order and dates now set by [ADR-0015](adr/0015-roadmap-aligned-local-and-public-v1.md) (accepted 2026-12-19), aligned with the FDE Journey roadmap. Order (Phase 3, local v1): H1 (inline processing) → W3 → W4 → W5 with Langfuse tracing and SSE streaming → EV with a CI check → H2 Celery → Compose run, README, diagram, handover. Real answers and the eval baseline come before Celery because retrieval quality is the biggest unknown and the job state machine is already built and tested. Then: Phase 4 open-weight model comparison, Phase 5 Prometheus metrics, Phase 6 public v1 on AWS, Phase 7 load/soak tests, failure drills, H4 and alerts. H3 only if a customer corpus needs DOCX or HTML. **2027-02-15** stays the latest date for the public v1. No scale claims without Phase 7 numbers.
 
 ### Phase 3: local v1 (by 2027-01-09)
 
@@ -98,6 +98,6 @@ Cut line: [ADR-0013](adr/0013-portfolio-v1-cut-line.md); dates revised by [ADR-0
 - The cloud development container can run Docker (started manually), but image builds there need the sandbox proxy's CA mounted as a build secret. This is a sandbox-only workaround, not part of the committed Dockerfile.
 
 ## Next recommended steps
-1. Review and accept ADR-0015. Then **H1** (tracker item l3-1, target Tue 2026-12-22): the lesson starts by checking what the owner took from l3-1's learning resources. Then W3 (owner writes the embedding batcher spec), W4, W5, EV, aiming for the 2027-01-04 checkpoint.
+1. **H1** (tracker item l3-1, target Tue 2026-12-22): the lesson starts by checking what the owner took from l3-1's learning resources. Then W3 (owner writes the embedding batcher spec), W4, W5, EV, aiming for the 2027-01-04 checkpoint.
 2. Follow-up (not scheduled, owner decision 2026-12-17): detect low-quality (garbled) text pages in W1 and flag them; re-OCR after v1.
 3. Still open from 2026-11-25: verify each AC's active/cancelled status on the FAA AC index; protect `main` (require both CI checks); keep answering ⭐ defense questions (2–3 per session).
