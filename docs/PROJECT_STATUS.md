@@ -3,7 +3,7 @@
 _Last updated: 2026-12-19_
 
 ## Current phase
-**Roadmap Phase 3: local v1 (16 Dec 2026 – 9 Jan 2027).** Mentor follow-up (PRs A–F), steps 2.1–2.2, W1, W2 and H1 are done. The plan now follows the owner's FDE Journey roadmap ([ADR-0015](adr/0015-roadmap-aligned-local-and-public-v1.md), accepted 2026-12-19): Phase 3 builds a **local v1** on Docker Compose with NexusRAG getting full time; later roadmap phases come back to NexusRAG for metrics (Phase 5), the **public v1** on AWS (Phase 6, by 2027-02-10) and load testing, failure drills and hybrid search (Phase 7). Next: W3 review gate and defense, then W4.
+**Roadmap Phase 3: local v1 (16 Dec 2026 – 9 Jan 2027).** Mentor follow-up (PRs A–F), steps 2.1–2.2, W1, W2, H1 and W3 are done. The plan now follows the owner's FDE Journey roadmap ([ADR-0015](adr/0015-roadmap-aligned-local-and-public-v1.md), accepted 2026-12-19): Phase 3 builds a **local v1** on Docker Compose with NexusRAG getting full time; later roadmap phases come back to NexusRAG for metrics (Phase 5), the **public v1** on AWS (Phase 6, by 2027-02-10) and load testing, failure drills and hybrid search (Phase 7). Next: W4 (Qdrant indexing and tenant-filtered search).
 
 ## Mentor review (2026-11-25) and follow-up plan
 A senior-FDE mentor reviewed the foundation. Strengths: typed config, structured logging, async DB + Alembic, API-key tenant auth, CAS state machine with fencing, CI, ADRs, docs. Problems, in priority order: (1) ownership gap: all code is AI-written; (2) no AI functionality yet; (3) no evaluation set; (4) no believable customer scenario or real dataset; (5) scope risk against the 15 Feb 2027 portfolio milestone (two more projects follow).
@@ -68,7 +68,7 @@ Cut line: [ADR-0013](adr/0013-portfolio-v1-cut-line.md); dates revised by [ADR-0
 | W1 ✅ | Text extraction + cleaning (PDF, TXT) as pure pipeline stages; ADR-0012 | – | done |
 | W2 ✅ | Token-aware chunking (W2a, #27) → `document_chunks`, idempotent + atomic `save_chunks`, checksum dedupe, original file to object storage, CLI `ingest` (W2b, #28) | – | done 2026-12-19 |
 | H1 ✅ | `POST /v1/documents` + `GET /v1/documents/{id}`: store the file, dedupe, size and type limits, process **inline** with the existing ingest pipeline. Tests: duplicate (also two at once), too large, wrong type, other tenant gets 404, poison PDF ends failed with no crash. **Built 2026-12-20** (slices S1–S5), review gate done, **defended** (finding F1 fixed), merged in #33 | l3-1 | done 2026-12-20 |
-| W3 | Embedding batcher (owner's spec): `EmbeddingProvider` + OpenAI + a deterministic fake that can inject 429s. **Built 2026-12-20** ([spec](specs/w3-embedding-batcher.md), slices S1–S5); review gate and defense pending, PR #36 | new tracker subtopic (being added) | Sat 2026-12-26 |
+| W3 ✅ | Embedding batcher (owner's spec): `EmbeddingProvider` + OpenAI + a deterministic fake that can inject 429s. **Built 2026-12-20** ([spec](specs/w3-embedding-batcher.md), slices S1–S5), review gate done (a missing test found and added), **defended**, merged in #36 | new tracker subtopic (being added) | done 2026-12-20 |
 | W4 | Qdrant indexing + tenant-filtered search (owner's spec), CLI `search`. Tests: tenant A never sees B; Qdrant down gives a clear error and readiness fails | l3-3 | Tue 2026-12-29 |
 | W5 | Cited answers (owner's spec: prompt assembly + citation parser), CLI `ask` + `POST /v1/query`, Langfuse traces for embedding and generation, then SSE streaming with citations at the end of the stream. A fake LLM (latency, 429s, timeouts) for tests | l3-4 | Sat 2027-01-02 |
 | EV | 30 owner-verified questions in `eval/golden_set.jsonl` (empty today), metric functions (owner's spec: recall@k, MRR), a real baseline report, and a CI check running retrieval-only metrics on question embeddings cached as fixtures (no API cost per run) | l3-6 | Mon 2027-01-04 |
@@ -101,6 +101,6 @@ Cut line: [ADR-0013](adr/0013-portfolio-v1-cut-line.md); dates revised by [ADR-0
 - H1: the loser of two identical uploads at once leaves an orphaned object in S3 (accepted in W2b, cleanable later).
 
 ## Next recommended steps
-1. **W3** (target Sat 2026-12-26): built; next the owner's review gate and PR defense. Then W4, W5, EV, aiming for the 2027-01-04 checkpoint. H1 (l3-1) merged 2026-12-20; mark l3-1 done in the tracker.
+1. **W4** (target Tue 2026-12-29): lesson, owner's spec, then build. Then W5, EV, aiming for the 2027-01-04 checkpoint. H1 (l3-1) and W3 merged 2026-12-20; mark both done in the tracker.
 2. Follow-up (not scheduled, owner decision 2026-12-17): detect low-quality (garbled) text pages in W1 and flag them; re-OCR after v1.
 3. Still open from 2026-11-25: verify each AC's active/cancelled status on the FAA AC index; protect `main` (require both CI checks); keep answering ⭐ defense questions (2–3 per session).
