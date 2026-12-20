@@ -348,7 +348,7 @@ sequenceDiagram
 - **"Why keep the original file once it's chunked?"** It's the source of truth. A chunker fix or a new embedding model means re-processing, and citations need a download link. Without it you'd ask the customer to upload everything again.
 - **"Why upload to object storage before writing the database rows?"** The failure that's left over is an orphaned object (harmless and cleanable), never a row pointing at a missing file.
 
-## Hardening H1: the upload API (in progress)
+## Hardening H1: the upload API (done, PR #33, 2026-12-20)
 
 Scope ([ADR-0015](../adr/0015-roadmap-aligned-local-and-public-v1.md), tracker l3-1, target 2026-12-22): `POST /v1/documents` + `GET /v1/documents/{id}`, store the file, dedupe, size and type limits, process **inline** (until H2 adds the worker queue). Code: built 2026-12-20 in slices S1–S4 (see "How the code works") · Lessons in chat 2026-12-19/20 (L1–L5, Q1–Q10).
 
