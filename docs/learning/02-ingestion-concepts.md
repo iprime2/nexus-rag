@@ -350,7 +350,7 @@ sequenceDiagram
 
 ## Hardening H1: the upload API (in progress)
 
-Scope ([ADR-0015](../adr/0015-roadmap-aligned-local-and-public-v1.md), tracker l3-1, target 2026-12-22): `POST /v1/documents` + `GET /v1/documents/{id}`, store the file, dedupe, size and type limits, process **inline** with `ingest_file`. Code: not built yet · Lessons in chat 2026-12-19 (L1–L4, Q1–Q8).
+Scope ([ADR-0015](../adr/0015-roadmap-aligned-local-and-public-v1.md), tracker l3-1, target 2026-12-22): `POST /v1/documents` + `GET /v1/documents/{id}`, store the file, dedupe, size and type limits, process **inline** with `ingest_file`. Code: not built yet · Lessons in chat 2026-12-19 (L1–L5, Q1–Q10).
 
 ### Owner decisions so far
 | # | Question | Decision | Why |
@@ -358,8 +358,9 @@ Scope ([ADR-0015](../adr/0015-roadmap-aligned-local-and-public-v1.md), tracker l
 | U1 | Upload format | **Streaming multipart**: feed `request.stream()` into `python-multipart`'s low-level parser and count, hash and sniff each file part as it arrives | Matches the approved design (`api-specification.md` multipart; `ingestion-workflow.md` stage 1 "streamed, never fully in memory"), so no ADR. Enforces the limit mid-stream. Rejected: raw body (changes the API spec, needs an ADR), FastAPI `UploadFile` (parses the whole form to disk before the handler can check the size) |
 | U2 | Filename / Content-Type disagree with the bytes | **The bytes decide.** The claimed type is logged next to the detected one, and the response carries `detected_type` | The bytes are the only signal we can check. Rejecting on client claims blocks honest users (`report.PDF`, `application/octet-stream`) and stops no attacker |
 | U3 | Response for a duplicate upload | **`200` with the existing document** (`"outcome": "duplicate"`); a new document gets **`201`** (`"outcome": "created"`) | Idempotent create: a double-click or a retry after a timeout is harmless. Matches the batch spec's `duplicate` outcome. Rejected: `409` (every client needs special code for a non-error) |
+| U4 | Another tenant's document | **Keep `404`** ([ADR-0008](../adr/0008-tenant-isolation-strategy.md)) | The owner first argued for `403` with a clear message; after the oracle argument (only a prober ever sees it; GitHub returns `404` for private repos) the owner chose to keep `404`. `403` stays right for role failures *inside* a tenant |
 
-Already decided elsewhere: **50 MB per file**, configurable (requirement A-5) · **404 for other tenants' resources** ([ADR-0008](../adr/0008-tenant-isolation-strategy.md) point 5) · inline processing until H2 (ADR-0015).
+Already decided elsewhere: **50 MB per file**, configurable (requirement A-5) · inline processing until H2 (ADR-0015).
 Still open: L5 (does a failed upload leave a `FAILED` version or no row?), an upload deadline, the response shape, the limit in config.
 
 ### L1: streaming and the size limit
@@ -406,11 +407,13 @@ sequenceDiagram
 - **Three bugs to avoid:** (1) treating every `IntegrityError` as a duplicate. Check `error.orig.diag.constraint_name` (psycopg 3) and re-raise anything else. (2) Assuming the re-read finds a row (`existing` can be `None`). (3) Wrapping only `commit()`: SQLAlchemy sends the INSERT at `flush()` (`ingest.py:152`), so the error comes from inside `ingest_file`.
 - The loser leaves an orphaned S3 object (accepted in W2b, cleanable).
 
-### L4: 404, not 403, for another tenant (questions Q7, Q8 open)
+### L4: 404, not 403, for another tenant
 - **IDOR / BOLA:** fetching by ID alone (`session.get(Document, id)`) returns another tenant's document. OWASP API Top 10, number 1.
 - **403 is an oracle:** it confirms the ID exists. UUIDv7 IDs start with a timestamp, so an unguessable ID is never the security; the check is.
 - **Fix:** put the tenant in the query (`WHERE id = :id AND tenant_id = :tenant`), and `None` → one identical 404. `tenant_id` comes from the API key (`CurrentTenant`), never from the request.
 - The test compares the **bodies** of "other tenant's ID" and "random ID", not just the status codes.
+- **Why the tenant goes in the `WHERE` clause (Q7):** another tenant's row never enters memory, so nothing added between a fetch and a check (a log line, an error message, a `DELETE`) can touch it; "missing" and "not yours" share one code path; and the safe pattern is the one that gets copied. *What you never load, you can never leak.*
+- **Dedupe is tenant-scoped too (Q8):** the same PDF uploaded by tenant B is a new document (`201`), because the index is `(tenant_id, checksum)` and `find_live_version` filters by tenant. A global `checksum` index would tell B that another tenant holds this exact file, hand B tenant A's `document_id`, and leave B's own copy unsearchable.
 
 ### Planned tests (to write first)
 Exactly `LIMIT` accepted, `LIMIT + 1` → 413 with no `Content-Length` and no temp file left · a valid PDF fed in 1-byte pieces is accepted · wrong type → 415 · a renamed file is typed by its bytes · duplicate → 200 with the same `document_id` · two uploads at once → one document, one `created`, one `duplicate` (real Postgres) · a non-checksum `IntegrityError` is not reported as a duplicate · other tenant → 404 with a body identical to a random ID's · poison PDF ends failed with no crash (L5).
@@ -424,6 +427,8 @@ Exactly `LIMIT` accepted, `LIMIT + 1` → 413 with no `Content-Length` and no te
 | Q4 | What magic bytes protect | stuck → full answer given; restatement ("pypdf validates") mostly right, corrected: valid ≠ safe |
 | Q5 | INSERT against an uncommitted duplicate | (a) partly right ("might wait": it always waits); (b) ✅ |
 | Q6 | Bug in the duplicate handler | `existing` may be `None` ✅; catch-all `IntegrityError` → answer given |
+| Q7 | Tenant in `WHERE` vs fetch-then-check | ❌ argued for `403` instead; full answer given; kept `404` (U4) |
+| Q8 | Same file in another tenant | (a) ❌ (said `200 duplicate`; it is `201`); (b) partly ("checksum leaks": the leak is that the file exists in another tenant, plus its ID); full answer given |
 
 ### Interview questions
 - **"How do you enforce an upload size limit?"** Count bytes while streaming and stop at the first piece past the limit; `Content-Length` is only an early reject because it can be missing and the client writes it. Add a proxy limit in front.
