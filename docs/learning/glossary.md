@@ -126,6 +126,7 @@ See `docs/PROJECT_STATUS.md` and [ADR-0014](../adr/0014-revised-v1-schedule.md) 
 | Thundering herd | — | Many clients retrying at the same moment, so the overload never clears |
 | Full jitter | — | Backoff that sleeps a random time between 0 and the current exponential limit, spreading retries out |
 | Retry-After | HTTP header | The server's "wait this long before retrying"; never retry sooner |
+| httpx2 | — | The HTTP client the OpenAI SDK v3 runs on; the successor of `httpx` by the same author |
 | Fake provider | — | A test double for the embedding API: deterministic vectors, scripted failures, a record of calls, fake sleep |
 | FDE | Forward Deployed Engineer | An engineer who builds and deploys solutions directly with customers |
 

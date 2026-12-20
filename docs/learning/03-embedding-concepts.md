@@ -48,6 +48,47 @@ Not load-tested: these numbers are starting points, revisited with measurements 
 - **Layered retries multiply** (Q16): our 5 attempts × the SDK's own 1 + 2 retries = 15 requests per batch in an outage, with sleeps we don't control or log.
 - **Fake provider:** deterministic vectors (from a hash of the text, scaled to length 1), scripted failures ("429 twice, then succeed"), a record of every call (batch sizes), and a fake sleep so backoff tests run in milliseconds. TypeScript equivalent: `p-retry` plus a Jest mock.
 
+## How the code works (built 2026-12-20, PR #36)
+```mermaid
+flowchart TD
+    A[embed_chunks: chunks in document order] --> B{any chunk > batch_max_tokens?}
+    B -- yes --> E1[CHUNK_TOO_LARGE, no call]
+    B -- no --> C[plan_batches: greedy, by items AND tokens]
+    C --> D[send one batch: provider.embed]
+    D -- ok --> F[match vectors by index, check count and length]
+    F -- malformed --> E2[EMBEDDING_BAD_RESPONSE, no retry]
+    F -- fine --> G{more batches?}
+    G -- yes --> D
+    G -- no --> H[one vector per chunk, input order]
+    D -- 400/401/403/404 --> E3[EMBEDDING_REJECTED at once]
+    D -- 429/5xx/timeout --> R{attempts left?}
+    R -- yes --> S[sleep: full jitter, at least Retry-After] --> D
+    R -- no --> E4[EMBEDDING_RATE_LIMITED or EMBEDDING_UNAVAILABLE]
+```
+| File | Role |
+|---|---|
+| `app/ingestion/embedding/models.py` | `Vector`, `IndexedVector`, `EmbeddingSettings`, `EmbeddingError` (the batcher's codes), `ProviderError` (one failed request, classified retryable or not) |
+| `app/ingestion/embedding/provider.py` | `EmbeddingProvider` interface: `embed(texts) → [(index, vector)]`, one request, no retries |
+| `app/ingestion/embedding/batcher.py` | `plan_batches` (pure, greedy) and `embed_chunks` (send, retry, check). `sleep` and `jitter` are injectable, so tests run instantly and exactly |
+| `app/ingestion/embedding/openai_provider.py` | The real API through the official SDK, with `max_retries=0` (V1) and a 30 s timeout; maps every failure to `ProviderError` (V4) and reads `Retry-After` / `retry-after-ms` |
+| `app/ingestion/embedding/fake.py` | Deterministic unit vectors from a SHA-256 seed, scripted failures, a mangle hook, a record of calls |
+| `app/core/config.py` | `NEXUS_EMBEDDING_*` settings and the startup check `batch_max_tokens ≥ chunk_size` (Q14) |
+
+**Why the provider returns `(index, vector)` pairs:** the API reports each vector's input position. Keeping it lets the batcher check that nothing is missing or doubled and put vectors back in order, instead of trusting the position.
+
+**New dependency:** `openai` (official SDK). Version 3 runs on **`httpx2`**, the successor of `httpx` by the same author (pydantic organisation); tests inject `openai.DefaultAsyncHttpxClient` with a mock transport, so they use the real SDK without network or key.
+
+### What breaks if it's done wrong (and the test that proves it isn't)
+| Mistake | Effect | Test |
+|---|---|---|
+| `>=` instead of `>` for the token limit | a batch at exactly the limit is split needlessly | `test_q13_greedy_batches_by_items_and_tokens` (caught a planted bug) |
+| Trust the answer's order | vector of chunk 3 stored for chunk 1: silently wrong search results | `test_vectors_are_put_back_in_input_order` (caught a planted bug) |
+| Ignore `Retry-After` | retries before the provider allows, more 429s | `test_retry_after_is_respected` (caught a planted bug) |
+| Leave the SDK's retries on | 5 × 3 = 15 requests per batch (Q16) | `test_the_sdk_never_retries_on_its_own_v1`, `test_each_status_is_classified_v4` (one HTTP request each) |
+| Retry a 401 | minutes wasted on a bad key | `test_a_bad_api_key_fails_at_once` |
+| Return partial results | some chunks never get vectors | `test_a_batch_that_fails_for_good_gives_no_partial_result` |
+| A chunk bigger than any batch | endless loop or a rejected request | `test_a_batch_must_fit_the_largest_chunk` (startup), `test_a_chunk_bigger_than_any_batch_is_rejected_before_any_call` |
+
 ## Check-question results (honest record)
 | Q | Topic | Result |
 |---|---|---|
