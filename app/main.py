@@ -18,8 +18,9 @@ import httpx
 from fastapi import FastAPI
 
 from app import __version__
+from app.api.errors import install_error_handlers
 from app.api.middleware.request_context import RequestContextMiddleware
-from app.api.routes import health, me
+from app.api.routes import documents, health, me
 from app.core.config import Settings, get_settings
 from app.core.logging import configure_logging
 from app.core.readiness import (
@@ -32,6 +33,7 @@ from app.core.readiness import (
 from app.core.redis import create_redis_client
 from app.db.migrations import expected_head
 from app.db.session import create_engine, create_sessionmaker
+from app.ingestion.extraction.isolated import ExtractionLimits, IsolatedExtractor
 from app.storage.s3 import create_s3_client
 
 
@@ -79,6 +81,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.redis = create_redis_client(settings)
     app.state.http = httpx.AsyncClient(timeout=settings.readiness_timeout_seconds)
     app.state.s3 = create_s3_client(settings)
+    # Parses uploads in killable child processes (H1, decision U6). Creating it
+    # starts nothing; the first upload starts the fork server.
+    app.state.extractor = IsolatedExtractor(
+        ExtractionLimits(
+            timeout_seconds=settings.extraction_timeout_seconds,
+            memory_bytes=settings.extraction_memory_mb * 1024 * 1024,
+        ),
+        max_concurrent=settings.max_concurrent_extractions,
+    )
     app.state.readiness_checks = [
         ReadinessCheck("postgres", postgres_probe(app.state.engine, expected_head())),
         ReadinessCheck("redis", redis_probe(app.state.redis)),
@@ -94,6 +105,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     ]
 
     app.add_middleware(RequestContextMiddleware)
+    install_error_handlers(app)
     app.include_router(health.router)
     app.include_router(me.router)
+    app.include_router(documents.router)
     return app

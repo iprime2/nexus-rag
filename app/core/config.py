@@ -14,6 +14,7 @@ error messages; the real value comes only from ``.get_secret_value()``.
 
 from enum import StrEnum
 from functools import lru_cache
+from pathlib import Path
 from typing import Literal, Self
 
 from pydantic import AnyHttpUrl, Field, SecretStr, model_validator
@@ -96,6 +97,20 @@ class Settings(BaseSettings):
     chunk_size: int = Field(default=500, ge=MIN_CHUNK_SIZE, le=8000)
     chunk_overlap: int = Field(default=50, ge=0)
     tokenizer_encoding: str = "cl100k_base"
+
+    # Uploads (H1, docs/learning/02-ingestion-concepts.md → "Hardening H1").
+    # 50 MiB per file (requirement A-5). The deadline covers receiving the
+    # body only, so a client trickling bytes (slowloris) can't hold a
+    # connection for ever; parsing has its own timeout below.
+    max_upload_bytes: int = Field(default=50 * 1024 * 1024, ge=1)
+    upload_deadline_seconds: float = Field(default=120.0, gt=0)
+    upload_tmp_dir: Path | None = None  # None: the system temp directory
+    # Each upload is parsed in a child process that is killed at the timeout
+    # and capped in memory (decision U6). Worst case per API process:
+    # max_concurrent_extractions x extraction_memory_mb.
+    extraction_timeout_seconds: float = Field(default=60.0, gt=0)
+    extraction_memory_mb: int = Field(default=1024, ge=256)
+    max_concurrent_extractions: int = Field(default=2, ge=1, le=32)
 
     @property
     def database_url(self) -> URL:
