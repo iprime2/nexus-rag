@@ -20,10 +20,11 @@ import hashlib
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal, Protocol
 
 import structlog
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
@@ -37,6 +38,7 @@ from app.ingestion.extraction import (
     ExtractionError,
     extract_document,
 )
+from app.ingestion.upload import ReceivedUpload
 
 if TYPE_CHECKING:
     from mypy_boto3_s3 import S3Client
@@ -46,6 +48,7 @@ log = structlog.get_logger(__name__)
 # Versions in these states don't count as "already ingested" (same rule as the
 # partial unique index uq_document_versions_tenant_checksum_live).
 _DEAD_STATES = (VersionStatus.DELETED.value, VersionStatus.FAILED.value)
+LIVE_CHECKSUM_CONSTRAINT = "uq_document_versions_tenant_checksum_live"
 
 
 @dataclass(frozen=True, slots=True)
@@ -171,3 +174,134 @@ async def ingest_file(
         page_count=document_text.page_count,
         chunks=chunks,
     )
+
+
+# --- H1: uploads through the API ------------------------------------------------
+
+
+class Extractor(Protocol):
+    """Turns a stored file into page text. Production: ``IsolatedExtractor``."""
+
+    async def extract(self, path: Path, mime_type: str) -> ExtractedDocument: ...
+
+
+@dataclass(frozen=True, slots=True)
+class UploadResult:
+    outcome: Literal["created", "duplicate"]
+    document_id: uuid.UUID
+    version_id: uuid.UUID
+
+
+def _violated_constraint(error: IntegrityError) -> str | None:
+    """The constraint Postgres named in the error (psycopg 3 puts it in ``diag``)."""
+    diag = getattr(error.orig, "diag", None)
+    name: str | None = getattr(diag, "constraint_name", None)
+    return name
+
+
+async def ingest_upload(
+    session: AsyncSession,
+    s3: "S3Client",
+    settings: Settings,
+    *,
+    tenant_id: uuid.UUID,
+    upload: ReceivedUpload,
+    extractor: Extractor,
+    counter: TokenCounter,
+) -> UploadResult:
+    """Ingest one uploaded file inline (H1). Does not commit; the caller does.
+
+    The session must hold no pending writes: after the duplicate check this
+    ends the session's (read-only) transaction, so no pooled connection is held
+    while parsing, which can take up to the extraction timeout (finding F1).
+
+    Order, cheapest first:
+
+    1. **Duplicate?** The checksum was computed while streaming, so a known
+       file answers ``duplicate`` before any parsing (decisions U3 and P1).
+       Unlike the CLI (K2), a duplicate is not re-chunked: re-uploading the
+       same file must not be a way to burn CPU.
+    2. **Extract** in a killable child process (U6). An ``ExtractionError``
+       propagates and nothing has been written anywhere (U5).
+    3. **Chunk**, then **upload** the original before any row points at it.
+    4. **Register.** Two identical uploads can both pass step 1. The partial
+       unique index ``uq_document_versions_tenant_checksum_live`` lets one win;
+       the loser's INSERT waits for the winner's transaction, then fails, and
+       we answer ``duplicate`` with the winner's IDs (lesson L3). Only *that*
+       constraint is treated as a duplicate; any other integrity error is a
+       bug and is raised. The loser leaves an orphaned object behind
+       (harmless, cleanable, as in W2b).
+    """
+    existing = await find_live_version(session, tenant_id, upload.checksum_sha256)
+    if existing is not None:
+        return UploadResult("duplicate", existing.document_id, existing.id)
+    # Give the connection back to the pool before the slow part; the session
+    # opens a new transaction (and borrows a connection) at its next query.
+    await session.rollback()
+
+    document_text = await extractor.extract(upload.path, upload.mime_type)
+    chunks = await asyncio.to_thread(chunk_pages, document_text.pages, settings.chunking, counter)
+
+    document_id, version_id = new_id(), new_id()
+    key = storage_key(tenant_id, document_id, version_id)
+    # upload_file streams from disk (multipart for large files): the file is
+    # never read into memory as a whole.
+    await asyncio.to_thread(
+        s3.upload_file,
+        str(upload.path),
+        settings.s3_bucket,
+        key,
+        ExtraArgs={"ContentType": upload.mime_type},
+    )
+
+    version = DocumentVersion(
+        id=version_id,
+        tenant_id=tenant_id,
+        document_id=document_id,
+        version_number=1,
+        checksum_sha256=upload.checksum_sha256,
+        size_bytes=upload.size_bytes,
+        mime_type=upload.mime_type,
+        original_filename=upload.filename,
+        storage_key=key,
+        status=VersionStatus.PROCESSING.value,  # ACTIVE once W4 has indexed its vectors
+        page_count=document_text.page_count,
+        pipeline_version=pipeline_version(settings),
+    )
+    try:
+        # A savepoint: if the INSERT loses the race, only this block is undone
+        # and the session stays usable for reading the winner.
+        async with session.begin_nested():
+            title = Path(upload.filename).stem or upload.filename
+            session.add(Document(id=document_id, tenant_id=tenant_id, title=title))
+            await session.flush()  # documents and versions reference each other
+            session.add(version)
+            # SQLAlchemy sends the INSERT here, not at commit: this is where a
+            # racing upload's uncommitted row makes us wait, then fail.
+            await session.flush()
+    except IntegrityError as error:
+        if _violated_constraint(error) != LIVE_CHECKSUM_CONSTRAINT:
+            raise
+        winner = await find_live_version(session, tenant_id, upload.checksum_sha256)
+        if winner is None:  # the winner failed or was deleted meanwhile: don't guess
+            raise
+        log.info(
+            "ingest.upload_race_lost",
+            tenant_id=str(tenant_id),
+            document_id=str(winner.document_id),
+            orphaned_key=key,
+        )
+        return UploadResult("duplicate", winner.document_id, winner.id)
+
+    await save_chunks(session, version, chunks)
+    log.info(
+        "ingest.uploaded",
+        tenant_id=str(tenant_id),
+        document_id=str(document_id),
+        version_id=str(version_id),
+        mime_type=upload.mime_type,
+        bytes=upload.size_bytes,
+        pages=document_text.page_count,
+        chunks=len(chunks),
+    )
+    return UploadResult("created", document_id, version_id)

@@ -79,3 +79,10 @@ async def make_job_chain(session: AsyncSession, status: str = "PENDING") -> Inge
     document = await make_document(session, tenant.id)
     version = await make_version(session, tenant.id, document.id)
     return await make_job(session, tenant.id, version.id, status=status)
+
+
+class WordCounter:
+    """Fake tokenizer (1 word = 1 token): keeps this test off the network."""
+
+    def count(self, text: str) -> int:
+        return len(text.split())

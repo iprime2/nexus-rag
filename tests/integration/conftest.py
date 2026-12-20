@@ -12,6 +12,7 @@ never touched.
 import uuid
 from collections.abc import AsyncIterator, Iterator
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 from alembic import command
@@ -24,6 +25,11 @@ import app.db.models  # noqa: F401  (registers every table on Base.metadata)
 from app.core.config import Environment, Settings
 from app.db.base import Base
 from app.db.session import create_engine, create_sessionmaker
+from app.storage.s3 import create_s3_client, ensure_bucket
+from tests.integration.factories import make_tenant
+
+if TYPE_CHECKING:
+    from mypy_boto3_s3 import S3Client
 
 PROJECT_ROOT = Path(__file__).parents[2]
 
@@ -84,3 +90,31 @@ async def session_factory(engine: AsyncEngine) -> AsyncIterator[async_sessionmak
     tables = ", ".join(f'"{name}"' for name in Base.metadata.tables)
     async with engine.begin() as conn:
         await conn.execute(text(f"TRUNCATE {tables}"))
+
+
+# Shared by the ingest tests (W2b CLI path and H1 uploads).
+@pytest.fixture
+def settings(db_settings: Settings) -> Settings:
+    # Small chunks so three short pages produce several chunks.
+    bucket = f"{db_settings.postgres_db.replace('_', '-')}-ingest"
+    return db_settings.model_copy(
+        update={"s3_bucket": bucket, "chunk_size": 20, "chunk_overlap": 4}
+    )
+
+
+@pytest.fixture
+def s3(settings: Settings) -> Iterator["S3Client"]:
+    client = create_s3_client(settings)
+    ensure_bucket(client, settings.s3_bucket)
+    yield client
+    for item in client.list_objects_v2(Bucket=settings.s3_bucket).get("Contents", []):
+        client.delete_object(Bucket=settings.s3_bucket, Key=item["Key"])
+    client.delete_bucket(Bucket=settings.s3_bucket)
+
+
+@pytest.fixture
+async def tenant_id(session_factory: async_sessionmaker[AsyncSession]) -> AsyncIterator[uuid.UUID]:
+    async with session_factory() as session:
+        tenant = await make_tenant(session)
+        await session.commit()
+        yield tenant.id

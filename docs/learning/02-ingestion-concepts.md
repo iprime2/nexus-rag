@@ -350,7 +350,7 @@ sequenceDiagram
 
 ## Hardening H1: the upload API (in progress)
 
-Scope ([ADR-0015](../adr/0015-roadmap-aligned-local-and-public-v1.md), tracker l3-1, target 2026-12-22): `POST /v1/documents` + `GET /v1/documents/{id}`, store the file, dedupe, size and type limits, process **inline** with `ingest_file`. Code: not built yet · Lessons in chat 2026-12-19 (L1–L5, Q1–Q10).
+Scope ([ADR-0015](../adr/0015-roadmap-aligned-local-and-public-v1.md), tracker l3-1, target 2026-12-22): `POST /v1/documents` + `GET /v1/documents/{id}`, store the file, dedupe, size and type limits, process **inline** (until H2 adds the worker queue). Code: built 2026-12-20 in slices S1–S4 (see "How the code works") · Lessons in chat 2026-12-19/20 (L1–L5, Q1–Q10).
 
 ### Owner decisions so far
 | # | Question | Decision | Why |
@@ -359,9 +359,17 @@ Scope ([ADR-0015](../adr/0015-roadmap-aligned-local-and-public-v1.md), tracker l
 | U2 | Filename / Content-Type disagree with the bytes | **The bytes decide.** The claimed type is logged next to the detected one, and the response carries `detected_type` | The bytes are the only signal we can check. Rejecting on client claims blocks honest users (`report.PDF`, `application/octet-stream`) and stops no attacker |
 | U3 | Response for a duplicate upload | **`200` with the existing document** (`"outcome": "duplicate"`); a new document gets **`201`** (`"outcome": "created"`) | Idempotent create: a double-click or a retry after a timeout is harmless. Matches the batch spec's `duplicate` outcome. Rejected: `409` (every client needs special code for a non-error) |
 | U4 | Another tenant's document | **Keep `404`** ([ADR-0008](../adr/0008-tenant-isolation-strategy.md)) | The owner first argued for `403` with a clear message; after the oracle argument (only a prober ever sees it; GitHub returns `404` for private repos) the owner chose to keep `404`. `403` stays right for role failures *inside* a tenant |
+| U5 | What a failed upload leaves behind (poison PDF) | **`422` with the error code, no row stored** | Matches `ingest_file`'s "pure steps first"; no migration; no poison file kept in S3. Inline processing tells the client at once. From H2, the job row's existing `error_code` records failures. Rejected: a stored `FAILED` version (needs a migration or job rows now, against K3) |
+| U6 | Containing hangs and memory bombs | **A fresh child process per parse**, killed after a timeout and capped in memory (`RLIMIT_AS`); numbers set in config | Python can't kill a thread (Q9), so `wait_for` around `to_thread` only stops the waiting. A process can be killed and its memory capped. Rejected: thread + `wait_for` (leaks threads); waiting for H2 (fails the production bar) |
 
 Already decided elsewhere: **50 MB per file**, configurable (requirement A-5) · inline processing until H2 (ADR-0015).
-Still open: L5 (does a failed upload leave a `FAILED` version or no row?), an upload deadline, the response shape, the limit in config.
+
+**Implementation plan decisions (owner chose the recommendations, 2026-12-20):**
+| # | Question | Decision | Why |
+|---|---|---|---|
+| P1 | Does a duplicate upload re-process the file? | **No.** The API looks for a live duplicate *before* parsing and returns it at once | Otherwise anyone can burn CPU by re-uploading one file. The CLI keeps K2 (re-chunk) |
+| P2 | Numbers (all in config, `NEXUS_*`) | **50 MiB** per file · **120 s** upload deadline · **60 s** extraction timeout · **1 GiB** child memory cap · **2** parses at once per API process | 50 MiB is requirement A-5; 120 s fits 50 MiB at about 4 Mbit/s; worst case 2 × 1 GiB fits a small VM. **Not load-tested yet** (Phase 7), so no capacity claim |
+| P3 | S3 for local integration tests (no Docker in the cloud container) | The **pinned SeaweedFS 4.54 binary** (the `docker-compose.yml` version) next to a local Postgres | Same server as CI and compose, so the tests mean the same thing |
 
 ### L1: streaming and the size limit
 - **Naive:** `body = await request.body()` then `if len(body) > LIMIT`. The whole body is in RAM (briefly about 2×, because Starlette joins the pieces) before the check runs, and the server waits for every byte. Size × concurrency → OOM kill → every tenant's requests on that process die.
@@ -372,13 +380,13 @@ Still open: L5 (does a failed upload leave a `FAILED` version or no row?), an up
 
 **How `request.stream()` works:** pull-based. uvicorn reads the socket (up to about 64 KiB at a time) and passes ASGI messages `{"body": …, "more_body": …}`; Starlette's async generator yields each `body`. Piece sizes depend on the network (1 byte to about 64 KiB). If the app is slow, uvicorn stops reading the socket (backpressure), so memory stays bounded. The stream can be read once. There is no read deadline by default (slowloris), so H1 needs one. Our only middleware (`request_context.py`) is pure ASGI and doesn't read the body.
 
-**How `python-multipart` fits:** a state machine. `parser.write(piece)` takes pieces of any size and fires callbacks (`on_part_begin`, `on_header_*`, `on_part_data`, `on_part_end`, `on_end`). It handles a boundary split across two pieces, which is why we don't write our own. Callbacks are synchronous, so they only record events and the async loop handles them (the same pattern Starlette uses).
+**How `python-multipart` fits:** a state machine. `parser.write(piece)` takes pieces of any size and fires callbacks (`on_part_begin`, `on_header_*`, `on_part_data`, `on_part_end`, `on_end`). It handles a boundary split across two pieces, which is why we don't write our own. Callbacks are synchronous. Starlette's own parser only records events in them and handles the events in the async loop; **ours does the work inside the callbacks** (count, hash, sniff, write to the temp file), because all of it is fast, synchronous and bounded by the piece size. A limit breach raises `UploadError` inside the callback, and the exception comes out of `parser.write(...)`.
 
 TypeScript equivalent: `for await (const chunk of req)` with busboy / Multer `limits.fileSize`.
 
 ### L2: the real file type (magic bytes)
 - Extension and `Content-Type` are written by the client (browsers guess from the extension). `MIME_TYPES_BY_SUFFIX` is fine for the CLI, not for uploads.
-- **Magic bytes:** PDF starts with `%PDF-` (`25 50 44 46 2D`). Plain text has no signature: no NUL bytes in the first KiB and valid UTF-8.
+- **Magic bytes:** PDF starts with `%PDF-` (`25 50 44 46 2D`). Plain text has no signature: we accept it when the first 8 KiB contain **no binary control bytes** (anything below `0x20` except tab, LF, FF, CR). As built, there is **no UTF-8 check**: the text extractor falls back to cp1252, so a Windows-1252 file is still readable text.
 - **Allowlist** (PDF, TXT), not a denylist → `415 Unsupported Media Type`, code `UNSUPPORTED_TYPE`.
 - **Buffer before deciding:** pieces can be tiny (`b"%PD"`), so collect the first 8 KiB, or the whole file if it is smaller, then sniff once.
 - **Magic bytes are a type gate, not a security check.** An attacker can start any file with `%PDF-`. Safety comes from strict parsing (`extract_pdf` turns `PdfReadError` into `CORRUPT_DOCUMENT`), never executing content, parser limits, and safe serving headers later (`X-Content-Type-Options: nosniff`, `Content-Disposition: attachment`). A valid PDF is not automatically a safe one.
@@ -415,8 +423,64 @@ sequenceDiagram
 - **Why the tenant goes in the `WHERE` clause (Q7):** another tenant's row never enters memory, so nothing added between a fetch and a check (a log line, an error message, a `DELETE`) can touch it; "missing" and "not yours" share one code path; and the safe pattern is the one that gets copied. *What you never load, you can never leak.*
 - **Dedupe is tenant-scoped too (Q8):** the same PDF uploaded by tenant B is a new document (`201`), because the index is `(tenant_id, checksum)` and `find_live_version` filters by tenant. A global `checksum` index would tell B that another tenant holds this exact file, hand B tenant A's `document_id`, and leave B's own copy unsearchable.
 
+### L5: a poison PDF fails safely
+| Kind of poison | Today | H1 |
+|---|---|---|
+| Known bad file (encrypted, corrupt, no text, too many pages) | `ExtractionError` with a code, nothing written | `422` with that code (U5) |
+| Unexpected exception inside pypdf | `500` (only `PdfReadError`, `ValueError`, `OSError` are caught) | Caught at the process boundary → `422` with a generic code; stack trace logged |
+| Hang (endless loop) | the request never ends; a thread is stuck forever | Child process killed after the timeout → `422` |
+| Memory bomb | OOM kill of the whole API process | `RLIMIT_AS` makes the child fail alone → `422` |
+
+**`asyncio.to_thread`** runs a blocking function in the loop's default `ThreadPoolExecutor` (`min(32, cpus + 4)` threads, 8 in the dev container), copying contextvars so log lines keep the request ID. It keeps the event loop responsive for I/O, but gives no CPU parallelism (the GIL) and can't be stopped.
+**`asyncio.wait_for` / `asyncio.timeout`** cancel cooperatively: `CancelledError` is raised at the task's next `await`. Around `to_thread` that only stops the *waiting*: a demo (2-second timeout on a 6-second function) showed the thread printing until 6 s, and `asyncio.run` waiting for it at shutdown. TypeScript equivalent: `Promise.race([work, timeout])`.
+**Generators are lazy (Q10):** calling `extract_pdf(path)` runs nothing; its errors appear where it is iterated. Wrap the iteration (or `list(...)` it) inside the `try`.
+
+### How the code works
+```mermaid
+flowchart TD
+    A[POST /v1/documents] --> B{Content-Length far over the limit?}
+    B -- yes --> E413[413 FILE_TOO_LARGE]
+    B -- no --> C[receive_upload: stream multipart under the 120 s deadline]
+    C -- byte count over the limit --> E413
+    C -- first 8 KiB not PDF or text --> E415[415 UNSUPPORTED_TYPE]
+    C -- too slow --> E408[408 UPLOAD_TIMEOUT]
+    C -- body received, temp file + SHA-256 --> D{live duplicate in this tenant?}
+    D -- yes --> R200[200 duplicate]
+    D -- no --> F[IsolatedExtractor: parse in a child process]
+    F -- bad file, hang, memory bomb, crash --> E422[422 with the error code, nothing stored]
+    F -- pages --> G[chunk, upload to S3, register inside a savepoint]
+    G -- lost the race: live-checksum constraint --> R200
+    G -- registered --> R201[201 created]
+```
+| File | Role |
+|---|---|
+| `app/ingestion/upload.py` | `receive_upload`: an async context manager. Feeds `request.stream()` into `MultipartParser`; the callbacks count (`>` limit → 413), hash, sniff after 8 KiB and write the temp file. The temp file is always deleted on exit, success or error |
+| `app/ingestion/extraction/sniff.py` | `sniff_mime_type(head)`: `%PDF-` at offset 0, or no binary control bytes → text; otherwise `None` (415) |
+| `app/ingestion/extraction/isolated.py` | `IsolatedExtractor.extract`: a semaphore slot, then a child process (forkserver, parser preloaded) with `RLIMIT_AS`; the answer comes back over a one-way pipe. Timeout, crash or no answer → kill + `ExtractionError`. Also kills the child if the caller is cancelled |
+| `app/ingestion/ingest.py` | `ingest_upload`: duplicate check first (P1) → extract → chunk → S3 → register in `begin_nested()`. Catches only the `uq_document_versions_tenant_checksum_live` violation and re-reads the winner. Does not commit: the route does |
+| `app/ingestion/documents.py` | `get_document(session, tenant_id, id)`: the tenant is in the `WHERE` clause (L4) |
+| `app/api/routes/documents.py` | The two routes; `asyncio.timeout` around receiving only (`reschedule(None)` once the body is in); the token counter is built on first use |
+| `app/api/errors.py` | Problem-details (RFC 9457) responses: `type`, `title`, `status`, `detail`, `code`, `request_id`, media type `application/problem+json` |
+
+**Why a savepoint:** a failed INSERT aborts the whole Postgres transaction. `session.begin_nested()` (a `SAVEPOINT`) rolls back only the registration, so the same session can still re-read the winner after a lost race.
+
+### What breaks if it's done wrong (and the test that proves it isn't)
+| Mistake | Effect | Test |
+|---|---|---|
+| `>=` instead of `>` | a file of exactly the limit gets 413 | `test_a_file_of_exactly_the_limit_is_accepted` (unit + API) |
+| Sniff the first piece only | a valid PDF sent in 1-byte pieces gets 415 | `test_one_byte_pieces_give_the_same_result` |
+| No deadline on the body | slowloris holds a connection forever | `test_a_slow_upload_hits_the_deadline` |
+| `wait_for` around a thread | a hung parse keeps a thread for ever | `test_a_hanging_parse_is_killed_at_the_timeout` (pid gone in under 4 s) |
+| No memory cap | a memory bomb OOM-kills the API process | `test_a_memory_bomb_fails_in_the_child_only` |
+| Catch every `IntegrityError` | a real bug (missing tenant) reads as "duplicate" | `test_other_integrity_errors_are_not_reported_as_duplicates` |
+| No savepoint | the loser's session is unusable; 500 | `test_two_identical_uploads_at_once_make_one_document` |
+| Fetch by ID, then check the tenant | another tenant's document leaks | `test_another_tenants_document_looks_exactly_like_a_missing_one` |
+| Keep the request's read transaction open during slow work (F1) | each upload holds a pooled connection for minutes; about 10 slow uploads exhaust the pool (5 + 5) and every other request times out | `test_a_slow_upload_does_not_hold_a_connection_while_streaming`, `test_a_parse_in_progress_does_not_hold_a_connection` (pool of one) |
+
 ### Planned tests (to write first)
 Exactly `LIMIT` accepted, `LIMIT + 1` → 413 with no `Content-Length` and no temp file left · a valid PDF fed in 1-byte pieces is accepted · wrong type → 415 · a renamed file is typed by its bytes · duplicate → 200 with the same `document_id` · two uploads at once → one document, one `created`, one `duplicate` (real Postgres) · a non-checksum `IntegrityError` is not reported as a duplicate · other tenant → 404 with a body identical to a random ID's · poison PDF ends failed with no crash (L5).
+
+All written first and passing (2026-12-20): unit `test_sniff.py`, `test_upload.py`, `test_isolated.py`; integration `test_ingest_upload.py`, `test_documents_api.py`.
 
 ### Check-question results (honest record)
 | Q | Topic | Result |
@@ -429,6 +493,24 @@ Exactly `LIMIT` accepted, `LIMIT + 1` → 413 with no `Content-Length` and no te
 | Q6 | Bug in the duplicate handler | `existing` may be `None` ✅; catch-all `IntegrityError` → answer given |
 | Q7 | Tenant in `WHERE` vs fetch-then-check | ❌ argued for `403` instead; full answer given; kept `404` (U4) |
 | Q8 | Same file in another tenant | (a) ❌ (said `200 duplicate`; it is `201`); (b) partly ("checksum leaks": the leak is that the file exists in another tenant, plus its ID); full answer given |
+| Q9 | `wait_for` around `to_thread` on an endless loop | (a) ✅ (a 5xx); (b) ❌ (said the thread is terminated); full answer given, plus a demo |
+| Q10 | `try` around a generator call | ❌ for the reason; "move the join into the `try`" would fix it; full answer given |
+
+### Review gate (PR #33, 2026-12-20)
+| Q | Question | Result | The point |
+|---|---|---|---|
+| R1 | 2 s upload deadline; body in 1 s, parse takes 5 s: what status? | Partly right: the status comes from processing, not a timeout; the mechanism was missed | `deadline.reschedule(None)` switches the deadline off once the body is in, so the deadline covers *receiving* only → `201`. Parsing has its own 60 s limit in the child process |
+| R2 | Register without `begin_nested()`, lose the race: what does the client get? | ❌ (said "421", and that the other upload then goes in); answer given | The failed INSERT puts the whole Postgres transaction in the *aborted* state: every later statement fails ("current transaction is aborted") until a rollback, and SQLAlchemy's session refuses queries too. The re-read of the winner fails → `500`. The savepoint rolls back only the registration, so the re-read works → `200 duplicate` |
+| R3 | Drop `+ FORM_OVERHEAD_BYTES` from the early check | ✅ "Content-Length is the request length" | It measures the whole multipart body: file + boundary lines + part headers. A file of exactly 50 MiB has a body a few hundred bytes larger, so it would get a wrong `413` (the Q2 off-by-one in a new form). The exact file limit is still enforced while streaming |
+
+### Defense (PR #33, 2026-12-20): defended ✅
+| Q | Question | Result | The point |
+|---|---|---|---|
+| D1 | (code-reading) the client disconnects mid-parse: what happens to the child? | ✅ The owner said the work goes on and `finally` always runs. **Claude's premise was wrong**: a test on uvicorn 0.56 / Starlette 1.10 showed a disconnect does *not* cancel the handler | Mid-body: `ClientDisconnect` → `400`, temp file deleted. Mid-parse: the parse finishes and is stored; a retry gets `200 duplicate`. The kill in `finally` runs on shutdown, on a caller's own timeout and on any exception |
+| D2 | Why a child process, not a thread with `wait_for`? | ✅ can be killed; own address space | Add: `RLIMIT_AS` caps the child alone; a C-level crash kills only the child. Cost: process start (forkserver preload) and pickling the result |
+| D3 | 10× uploads: what breaks first? | Partly: queueing ✅; "OOM" ❌ (parsing is capped at 2 × 1 GiB and waiting uploads are on disk) | What broke first was the **database pool** → finding F1, fixed in the PR. H2 then answers `202` in under a second and parses in separately scaled workers |
+
+**F1 (finding 1):** the API-key lookup and the duplicate check left their read-only transaction open, so each upload held a pooled connection (*idle in transaction*) through streaming and parsing. Fix (owner chose option A): end the read-only transaction after the key lookup (in the auth dependency, so every route benefits) and after the duplicate check. Rejected: B, short sessions inside `ingest_upload` (bigger change H2 rewrites anyway); C, defer to H2 (fails the production bar).
 
 ### Interview questions
 - **"How do you enforce an upload size limit?"** Count bytes while streaming and stop at the first piece past the limit; `Content-Length` is only an early reject because it can be missing and the client writes it. Add a proxy limit in front.

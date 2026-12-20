@@ -77,10 +77,10 @@ Tenant creation is an operator action (a CLI script) in the initial scope.
 
 | Method | Path | Role | Description |
 |---|---|---|---|
-| `POST` | `/v1/documents` | member+ | Single upload outside a batch (same semantics) → `202` |
+| `POST` | `/v1/documents` | member+ | Single upload outside a batch: multipart, one field `file` (PDF or plain text, ≤ 50 MiB). **Until H2** it is processed inline ([ADR-0015](adr/0015-roadmap-aligned-local-and-public-v1.md)): `201` `{"outcome": "created", "detected_type", "document"}` or `200` `"duplicate"` with the existing document (same tenant and SHA-256). From H2 (worker queue) → `202` |
 | `POST` | `/v1/documents/checksum-lookup` | member+ | Body `{ "sha256": ["…", …] }` (≤ 1,000) → which checksums already exist. Lets incremental-sync clients skip uploading unchanged files. |
 | `GET` | `/v1/documents?status=&tag=&cursor=` | viewer+ | List |
-| `GET` | `/v1/documents/{id}` | viewer+ | Metadata, current version, latest job status |
+| `GET` | `/v1/documents/{id}` | viewer+ | Metadata, current version, latest job status (job status from H2). Another tenant's ID → the same `404` as a missing one |
 | `GET` | `/v1/documents/{id}/versions` | viewer+ | Version history |
 | `GET` | `/v1/documents/{id}/download` | viewer+ | `302` to a short-lived presigned URL for the current version |
 | `POST` | `/v1/documents/{id}/reindex` | admin | New job for the current version → `202` |
@@ -96,7 +96,7 @@ Tenant creation is an operator action (a CLI script) in the initial scope.
 | `POST` | `/v1/jobs/{id}/cancel` | member+ | Cancel (immediate or cooperative, see the ingestion workflow) |
 
 ### Upload validation errors (`error.code`)
-`UNSUPPORTED_TYPE`, `TYPE_MISMATCH` (extension vs content), `FILE_TOO_LARGE`, `TOO_MANY_FILES`, `EMPTY_FILE`, `TENANT_QUOTA_EXCEEDED`. Errors found later by workers (`ENCRYPTED_DOCUMENT`, `CORRUPT_DOCUMENT`, `NO_TEXT_LAYER`, `PAGE_LIMIT_EXCEEDED`, `NO_EXTRACTABLE_TEXT`) appear on the job.
+`MALFORMED_UPLOAD` (400), `UPLOAD_TIMEOUT` (408), `FILE_TOO_LARGE` (413), `UNSUPPORTED_TYPE` (415: the first bytes decide, not the name or `Content-Type`), `EMPTY_FILE` (422), `TYPE_MISMATCH` (not used since H1: the bytes decide and the claimed type is only logged), `TOO_MANY_FILES`, `EMPTY_FILE`, `TENANT_QUOTA_EXCEEDED`. Errors found later by workers (`ENCRYPTED_DOCUMENT`, `CORRUPT_DOCUMENT`, `NO_TEXT_LAYER`, `PAGE_LIMIT_EXCEEDED`, `NO_EXTRACTABLE_TEXT`) appear on the job. **Until H2** they come back at once as `422` on `POST /v1/documents`, with nothing stored, plus `EXTRACTION_TIMEOUT`, `DOCUMENT_TOO_COMPLEX` (parser memory cap) and `EXTRACTION_FAILED` (unexpected parser error).
 
 ## 4. Query
 
@@ -210,7 +210,8 @@ Workers expose liveness via a heartbeat file and Celery `inspect ping`, plus a `
 | 404 | Resource doesn't exist **or belongs to another tenant**. These are never distinguished, so resource IDs from other tenants can't be probed. |
 | 409 | Invalid state transition (e.g. retrying a non-dead-lettered job), idempotency key reused with a different body |
 | 413 | File or request too large |
+| 408 | The request body didn't arrive before the upload deadline |
 | 415 | Unsupported media type |
-| 422 | Validation error (Pydantic) |
+| 422 | Validation error (Pydantic), or a document that can't be processed (`error.code` says why) |
 | 429 | Rate limit or tenant quota |
 | 503 | Dependency unavailable (fail closed) |

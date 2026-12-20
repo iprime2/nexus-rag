@@ -3,7 +3,7 @@
 _Last updated: 2026-12-19_
 
 ## Current phase
-**Roadmap Phase 3: local v1 (16 Dec 2026 – 9 Jan 2027).** Mentor follow-up (PRs A–F), steps 2.1–2.2, W1 and W2 are done. The plan now follows the owner's FDE Journey roadmap ([ADR-0015](adr/0015-roadmap-aligned-local-and-public-v1.md), accepted 2026-12-19): Phase 3 builds a **local v1** on Docker Compose with NexusRAG getting full time; later roadmap phases come back to NexusRAG for metrics (Phase 5), the **public v1** on AWS (Phase 6, by 2027-02-10) and load testing, failure drills and hybrid search (Phase 7). Next: H1.
+**Roadmap Phase 3: local v1 (16 Dec 2026 – 9 Jan 2027).** Mentor follow-up (PRs A–F), steps 2.1–2.2, W1 and W2 are done; H1 is built and defended; merge pending. The plan now follows the owner's FDE Journey roadmap ([ADR-0015](adr/0015-roadmap-aligned-local-and-public-v1.md), accepted 2026-12-19): Phase 3 builds a **local v1** on Docker Compose with NexusRAG getting full time; later roadmap phases come back to NexusRAG for metrics (Phase 5), the **public v1** on AWS (Phase 6, by 2027-02-10) and load testing, failure drills and hybrid search (Phase 7). Next: merge H1, then W3.
 
 ## Mentor review (2026-11-25) and follow-up plan
 A senior-FDE mentor reviewed the foundation. Strengths: typed config, structured logging, async DB + Alembic, API-key tenant auth, CAS state machine with fencing, CI, ADRs, docs. Problems, in priority order: (1) ownership gap: all code is AI-written; (2) no AI functionality yet; (3) no evaluation set; (4) no believable customer scenario or real dataset; (5) scope risk against the 15 Feb 2027 portfolio milestone (two more projects follow).
@@ -67,7 +67,7 @@ Cut line: [ADR-0013](adr/0013-portfolio-v1-cut-line.md); dates revised by [ADR-0
 |---|---|---|---|
 | W1 ✅ | Text extraction + cleaning (PDF, TXT) as pure pipeline stages; ADR-0012 | – | done |
 | W2 ✅ | Token-aware chunking (W2a, #27) → `document_chunks`, idempotent + atomic `save_chunks`, checksum dedupe, original file to object storage, CLI `ingest` (W2b, #28) | – | done 2026-12-19 |
-| H1 | `POST /v1/documents` + `GET /v1/documents/{id}`: store the file, dedupe, size and type limits, process **inline** with the existing ingest pipeline. Tests: duplicate (also two at once), too large, wrong type, other tenant gets 404, poison PDF ends failed with no crash | l3-1 | Tue 2026-12-22 |
+| H1 | `POST /v1/documents` + `GET /v1/documents/{id}`: store the file, dedupe, size and type limits, process **inline** with the existing ingest pipeline. Tests: duplicate (also two at once), too large, wrong type, other tenant gets 404, poison PDF ends failed with no crash. **Built 2026-12-20** (slices S1–S5), review gate done, **defended** (finding F1 fixed); merge pending, PR #33 | l3-1 | Tue 2026-12-22 |
 | W3 | Embedding batcher (owner's spec): `EmbeddingProvider` + OpenAI + a deterministic fake that can inject 429s | – | Sat 2026-12-26 |
 | W4 | Qdrant indexing + tenant-filtered search (owner's spec), CLI `search`. Tests: tenant A never sees B; Qdrant down gives a clear error and readiness fails | l3-3 | Tue 2026-12-29 |
 | W5 | Cited answers (owner's spec: prompt assembly + citation parser), CLI `ask` + `POST /v1/query`, Langfuse traces for embedding and generation, then SSE streaming with citations at the end of the stream. A fake LLM (latency, 429s, timeouts) for tests | l3-4 | Sat 2027-01-02 |
@@ -97,7 +97,10 @@ Cut line: [ADR-0013](adr/0013-portfolio-v1-cut-line.md); dates revised by [ADR-0
 - tiktoken downloads its `cl100k_base` data file on first use from `openaipublic.blob.core.windows.net` (allowed in the cloud dev environment on 2026-12-17). The public v1 image (Phase 6) must bake the file in (`TIKTOKEN_CACHE_DIR`) or allow the host.
 - The cloud development container can run Docker (started manually), but image builds there need the sandbox proxy's CA mounted as a build secret. This is a sandbox-only workaround, not part of the committed Dockerfile.
 
+- H1 parses uploads inside the API process's child processes (inline until H2). Limits are set (50 MiB, 120 s upload, 60 s and 1 GiB per parse, 2 parses at once) but **not load-tested** (Phase 7), so no capacity claim.
+- H1: the loser of two identical uploads at once leaves an orphaned object in S3 (accepted in W2b, cleanable later).
+
 ## Next recommended steps
-1. **H1** (tracker item l3-1, target Tue 2026-12-22): the lesson starts by checking what the owner took from l3-1's learning resources. Then W3 (owner writes the embedding batcher spec), W4, W5, EV, aiming for the 2027-01-04 checkpoint.
+1. **H1** (tracker item l3-1, target Tue 2026-12-22): built and defended; merge PR #33 on the owner's word. Then W3 (owner writes the embedding batcher spec), W4, W5, EV, aiming for the 2027-01-04 checkpoint.
 2. Follow-up (not scheduled, owner decision 2026-12-17): detect low-quality (garbled) text pages in W1 and flag them; re-OCR after v1.
 3. Still open from 2026-11-25: verify each AC's active/cancelled status on the FAA AC index; protect `main` (require both CI checks); keep answering ⭐ defense questions (2–3 per session).
