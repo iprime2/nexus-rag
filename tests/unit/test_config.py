@@ -6,6 +6,7 @@ from pydantic import ValidationError
 
 from app.core.config import Environment, Settings
 from app.ingestion.chunking import ChunkingSettings
+from app.ingestion.embedding import EmbeddingSettings
 from app.main import create_app
 
 
@@ -86,6 +87,35 @@ def test_chunking_defaults_match_the_spec() -> None:
 def test_overlap_must_be_smaller_than_chunk_size() -> None:
     with pytest.raises(ValidationError, match="NEXUS_CHUNK_OVERLAP must be smaller"):
         Settings(_env_file=None, chunk_size=100, chunk_overlap=100)
+
+
+def test_embedding_defaults_match_the_w3_spec() -> None:
+    settings = Settings(_env_file=None)
+
+    assert settings.embedding == EmbeddingSettings(
+        model="text-embedding-3-small",
+        dimensions=1536,
+        batch_max_items=256,
+        batch_max_tokens=50_000,
+        max_attempts=5,
+        backoff_base_seconds=1.0,
+        backoff_cap_seconds=16.0,
+        request_timeout_seconds=30.0,
+    )
+    assert settings.openai_api_key is None
+
+
+def test_a_batch_must_fit_the_largest_chunk() -> None:
+    """Q14: a chunk bigger than any batch would fit nowhere, so refuse to start."""
+    with pytest.raises(ValidationError, match="NEXUS_EMBEDDING_BATCH_MAX_TOKENS must be at least"):
+        Settings(_env_file=None, chunk_size=6000, embedding_batch_max_tokens=4000)
+
+    Settings(_env_file=None, chunk_size=4000, embedding_batch_max_tokens=4000)  # equal is fine
+
+
+def test_the_batch_item_limit_stays_within_the_provider_cap() -> None:
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None, embedding_batch_max_items=2049)
 
 
 def test_settings_are_immutable() -> None:

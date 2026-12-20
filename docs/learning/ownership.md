@@ -79,6 +79,9 @@ _Baseline set 2026-11-25 (mentor review): 32 modules, 0 owner-written. Owner con
 | `ingestion/extraction/sniff.py` | Magic-byte type gate (PDF, plain text) | H1 | Claude | as above | not yet |
 | `ingestion/extraction/isolated.py` | Parse in a killable, memory-capped child process | H1 | Claude | as above | not yet |
 | `ingestion/documents.py` | Tenant-scoped document read (tenant in the `WHERE` clause) | H1 | Claude | as above | not yet |
+| `ingestion/embedding/batcher.py` | Greedy batches (items + tokens), full-jitter retries, all-or-nothing, vectors matched by index | W3 | Claude | **decisions** V1–V4 chosen (all recommendations, 2026-12-20); lessons E1–E3 with Q11–Q16 recorded honestly; spec text by Claude at the owner's request after one hint round (hint-ladder step 4), approved by the owner; code and tests by Claude; review gate 2026-12-20: R1 ❌, R2 ❌, R3 answer given (found a missing test, added); defense 2026-12-20: D1 ✅ (code reading), D2 ❌ answer given, D3 ✅ (shared Redis budget; atomicity and token counting added) | partly |
+| `ingestion/embedding/openai_provider.py` | OpenAI SDK with retries off (V1), failures classified (V4), `Retry-After` | W3 | Claude | as above | partly |
+| `ingestion/embedding/models.py`, `provider.py`, `fake.py` | Types and errors, the provider interface, the deterministic fake | W3 | Claude | as above | partly |
 
 ## Evaluation (`app/evaluation/`)
 
