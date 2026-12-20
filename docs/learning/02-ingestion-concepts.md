@@ -495,6 +495,13 @@ All written first and passing (2026-12-20): unit `test_sniff.py`, `test_upload.p
 | Q9 | `wait_for` around `to_thread` on an endless loop | (a) ✅ (a 5xx); (b) ❌ (said the thread is terminated); full answer given, plus a demo |
 | Q10 | `try` around a generator call | ❌ for the reason; "move the join into the `try`" would fix it; full answer given |
 
+### Review gate (PR #33, 2026-12-20)
+| Q | Question | Result | The point |
+|---|---|---|---|
+| R1 | 2 s upload deadline; body in 1 s, parse takes 5 s: what status? | Partly right: the status comes from processing, not a timeout; the mechanism was missed | `deadline.reschedule(None)` switches the deadline off once the body is in, so the deadline covers *receiving* only → `201`. Parsing has its own 60 s limit in the child process |
+| R2 | Register without `begin_nested()`, lose the race: what does the client get? | ❌ (said "421", and that the other upload then goes in); answer given | The failed INSERT puts the whole Postgres transaction in the *aborted* state: every later statement fails ("current transaction is aborted") until a rollback, and SQLAlchemy's session refuses queries too. The re-read of the winner fails → `500`. The savepoint rolls back only the registration, so the re-read works → `200 duplicate` |
+| R3 | Drop `+ FORM_OVERHEAD_BYTES` from the early check | ✅ "Content-Length is the request length" | It measures the whole multipart body: file + boundary lines + part headers. A file of exactly 50 MiB has a body a few hundred bytes larger, so it would get a wrong `413` (the Q2 off-by-one in a new form). The exact file limit is still enforced while streaming |
+
 ### Interview questions
 - **"How do you enforce an upload size limit?"** Count bytes while streaming and stop at the first piece past the limit; `Content-Length` is only an early reject because it can be missing and the client writes it. Add a proxy limit in front.
 - **"How do you know a file's real type?"** Magic bytes against an allowlist, buffered so piece boundaries don't matter. It's a routing gate, not malware detection; strict parsing and never executing or rendering the content give the safety.
