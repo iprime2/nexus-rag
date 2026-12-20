@@ -211,6 +211,10 @@ async def ingest_upload(
 ) -> UploadResult:
     """Ingest one uploaded file inline (H1). Does not commit; the caller does.
 
+    The session must hold no pending writes: after the duplicate check this
+    ends the session's (read-only) transaction, so no pooled connection is held
+    while parsing, which can take up to the extraction timeout (finding F1).
+
     Order, cheapest first:
 
     1. **Duplicate?** The checksum was computed while streaming, so a known
@@ -231,6 +235,9 @@ async def ingest_upload(
     existing = await find_live_version(session, tenant_id, upload.checksum_sha256)
     if existing is not None:
         return UploadResult("duplicate", existing.document_id, existing.id)
+    # Give the connection back to the pool before the slow part; the session
+    # opens a new transaction (and borrows a connection) at its next query.
+    await session.rollback()
 
     document_text = await extractor.extract(upload.path, upload.mime_type)
     chunks = await asyncio.to_thread(chunk_pages, document_text.pages, settings.chunking, counter)

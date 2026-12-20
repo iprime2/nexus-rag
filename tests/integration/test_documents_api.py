@@ -247,3 +247,84 @@ async def test_another_tenants_document_looks_exactly_like_a_missing_one(
     assert theirs.status_code == missing.status_code == 404
     # Same body, not just the same status: nothing tells "exists" from "missing" (U4).
     assert without_request_id(theirs.json()) == without_request_id(missing.json())
+
+
+# --- F1: an upload must not hold a pooled database connection while it waits ---------
+
+
+@pytest.fixture
+async def one_connection_app(settings: Settings, s3: "S3Client") -> AsyncIterator[Any]:
+    """A pool of exactly one connection: any request that keeps it starves the others."""
+    app = create_app(
+        settings.model_copy(
+            update={
+                "max_upload_bytes": LIMIT,
+                "upload_deadline_seconds": 10.0,
+                "db_pool_size": 1,
+                "db_max_overflow": 0,
+                "db_pool_timeout_seconds": 1.0,
+            }
+        )
+    )
+    app.state.token_counter = WordCounter()
+    yield app
+    await app.state.engine.dispose()
+    await app.state.redis.aclose()
+    await app.state.http.aclose()
+
+
+async def test_a_slow_upload_does_not_hold_a_connection_while_streaming(
+    one_connection_app: Any, session_factory: Factory
+) -> None:
+    key = await new_key(session_factory)
+    body = multipart(BODY)
+    paused, resume = asyncio.Event(), asyncio.Event()
+
+    async def slow_body() -> AsyncIterator[bytes]:
+        yield body[:100]
+        paused.set()
+        await resume.wait()  # the client is still sending
+        yield body[100:]
+
+    transport = ASGITransport(app=one_connection_app)
+    async with AsyncClient(transport=transport, base_url="http://t") as client:
+        upload = asyncio.create_task(
+            client.post("/v1/documents", content=slow_body(), headers=headers(key))
+        )
+        await asyncio.wait_for(paused.wait(), 5)
+        try:
+            me = await client.get("/v1/me", headers={"Authorization": f"ApiKey {key}"})
+        finally:
+            resume.set()
+
+        assert me.status_code == 200
+        assert (await upload).status_code == 201
+
+
+async def test_a_parse_in_progress_does_not_hold_a_connection(
+    one_connection_app: Any, session_factory: Factory
+) -> None:
+    key = await new_key(session_factory)
+    parsing, resume = asyncio.Event(), asyncio.Event()
+    real = one_connection_app.state.extractor
+
+    class GatedExtractor:
+        async def extract(self, path: "Path", mime_type: str) -> Any:
+            parsing.set()
+            await resume.wait()  # a long parse
+            return await real.extract(path, mime_type)
+
+    one_connection_app.state.extractor = GatedExtractor()
+    transport = ASGITransport(app=one_connection_app)
+    async with AsyncClient(transport=transport, base_url="http://t") as client:
+        upload = asyncio.create_task(
+            client.post("/v1/documents", content=multipart(BODY), headers=headers(key))
+        )
+        await asyncio.wait_for(parsing.wait(), 5)
+        try:
+            me = await client.get("/v1/me", headers={"Authorization": f"ApiKey {key}"})
+        finally:
+            resume.set()
+
+        assert me.status_code == 200
+        assert (await upload).status_code == 201

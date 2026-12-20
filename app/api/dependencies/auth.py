@@ -43,6 +43,10 @@ async def get_tenant_context(
         raise _UNAUTHORIZED
 
     found = await lookup_api_key(session, key)
+    # The lookup only reads. End its transaction so the request doesn't keep a
+    # pooled connection while it does slow work that needs none, such as
+    # receiving an upload (finding F1); the next query borrows one again.
+    await session.rollback()
     if found is None:
         raise _UNAUTHORIZED
     if not found.tenant_active:
