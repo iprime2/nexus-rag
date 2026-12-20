@@ -15,6 +15,7 @@ See `docs/PROJECT_STATUS.md` and [ADR-0014](../adr/0014-revised-v1-schedule.md) 
 | D1 | Deployment 1 | One AWS deployment over HTTPS + demo video; finishing it is **v1** |
 | v1 | Version 1 | The first portfolio-ready release (ADR-0013, dates in ADR-0014) |
 | L1–L5 | H1 lessons 1–5 | L1 streaming and the size limit, L2 real file type (magic bytes), L3 two identical uploads at once, L4 404 vs 403 for another tenant, L5 poison PDF fails safely |
+| V1–V4 | W3 decisions 1–4 | Who retries, batch limits, retry numbers, what to retry (see `03-embedding-concepts.md`) |
 | E1–E3 | W3 lessons 1–3 | E1 what an embedding is, E2 batching, E3 retries with backoff and the fake provider |
 | U1–U6 | H1 upload decisions 1–6 | Upload format, type mismatch, duplicate response, 404 for other tenants, failed upload → 422, parsing in a child process (see `02-ingestion-concepts.md` → H1) |
 | P1–P3 | H1 plan decisions 1–3 | No re-processing of duplicates, the limit numbers, pinned SeaweedFS for local tests |

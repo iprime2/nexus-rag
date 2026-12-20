@@ -10,6 +10,16 @@ W3 (walking-skeleton step 3) turns every chunk into a vector, in batches, surviv
 | Index | Vectors go to Qdrant with the tenant | W4 |
 | Ask | The question is embedded with the **same model**; nearest chunks → cited answer | W5 |
 
+## Owner decisions (V1–V4, 2026-12-20: the owner took all recommendations)
+| # | Question | Decision | Why |
+|---|---|---|---|
+| V1 | Who retries? | **Only our code**: the OpenAI SDK client gets `max_retries=0` | One retry layer: every retry logged and testable with the fake; no hidden ×3 multiplier (Q16) |
+| V2 | Batch limits | **≤ 256 chunks and ≤ 50,000 tokens per batch**, both in config; startup fails unless `batch_max_tokens ≥ chunk_size` | 256 is the approved design (`system-design.md`); 50,000 tokens ≈ 100 default chunks per call (a 270,000-token manual ≈ 6 calls); the startup check is the Q14 rule |
+| V3 | Retry numbers | **5 attempts, base 1 s, cap 16 s, 30 s timeout per request**, full jitter; respect `Retry-After` | At most about 15 s of sleeping per batch: rides out a burst, still surfaces a real outage |
+| V4 | What to retry | **429, 5xx, timeouts, dropped connections**; fail fast on 400/401/403/404 | Retrying a configuration error only hides it |
+
+Not load-tested: these numbers are starting points, revisited with measurements in Phase 7.
+
 ## E1: what an embedding is
 - A model maps text to a fixed-length vector; similar meaning → nearby vectors, even with no shared words ("air out of the brakes" ≈ "bleed each hydraulic line"). That is why RAG uses embeddings; keyword search still matters for exact codes and part numbers (hybrid search, H4).
 - Opposite of a hash: SHA-256 of two near-identical texts is unrelated; their embeddings are close.
