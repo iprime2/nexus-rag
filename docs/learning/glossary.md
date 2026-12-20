@@ -15,6 +15,7 @@ See `docs/PROJECT_STATUS.md` and [ADR-0014](../adr/0014-revised-v1-schedule.md) 
 | D1 | Deployment 1 | One AWS deployment over HTTPS + demo video; finishing it is **v1** |
 | v1 | Version 1 | The first portfolio-ready release (ADR-0013, dates in ADR-0014) |
 | L1–L5 | H1 lessons 1–5 | L1 streaming and the size limit, L2 real file type (magic bytes), L3 two identical uploads at once, L4 404 vs 403 for another tenant, L5 poison PDF fails safely |
+| E1–E3 | W3 lessons 1–3 | E1 what an embedding is, E2 batching, E3 retries with backoff and the fake provider |
 | U1–U6 | H1 upload decisions 1–6 | Upload format, type mismatch, duplicate response, 404 for other tenants, failed upload → 422, parsing in a child process (see `02-ingestion-concepts.md` → H1) |
 | P1–P3 | H1 plan decisions 1–3 | No re-processing of duplicates, the limit numbers, pinned SeaweedFS for local tests |
 | S1–S5 | H1 build slices 1–5 | S1 streaming receive + sniff, S2 child-process extraction, S3 `ingest_upload`, S4 API routes, S5 docs |
@@ -120,6 +121,11 @@ See `docs/PROJECT_STATUS.md` and [ADR-0014](../adr/0014-revised-v1-schedule.md) 
 | Savepoint | — | A marker inside a transaction (`SAVEPOINT`, SQLAlchemy `begin_nested()`); rolling back to it undoes only the work after it, so the transaction stays usable |
 | Forkserver | — | A `multiprocessing` start method: a small server process, started once with modules preloaded, forks each new child. Faster than spawn, safer than forking a threaded parent |
 | Temp file | Temporary file | A file created for one request (`tempfile.mkstemp`) and always deleted afterwards |
+| RPM / TPM | Requests per minute / tokens per minute | The two rate limits an embedding or LLM provider enforces per account |
+| Thundering herd | — | Many clients retrying at the same moment, so the overload never clears |
+| Full jitter | — | Backoff that sleeps a random time between 0 and the current exponential limit, spreading retries out |
+| Retry-After | HTTP header | The server's "wait this long before retrying"; never retry sooner |
+| Fake provider | — | A test double for the embedding API: deterministic vectors, scripted failures, a record of calls, fake sleep |
 | FDE | Forward Deployed Engineer | An engineer who builds and deploys solutions directly with customers |
 
 ## Aviation terms (FAA dataset)
