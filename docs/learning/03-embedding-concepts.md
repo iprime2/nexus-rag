@@ -96,6 +96,13 @@ flowchart TD
 | R2 | `jitter=lambda: 0.0` in production during a 429 storm | ❌ described backoff in general; said jitter "keeps increasing" | `delay = 0 × limit = 0`: all 5 attempts fire at once, from every worker together (a thundering herd). Only `Retry-After`, through `max(delay, retry_after)`, still forces a wait. Jitter picks a random *fraction*; the exponential *limit* is what grows |
 | R3 | Which malformed answer slips through without `len(answer) != expected` | Stuck → full answer given | 4 pairs for 3 texts, two with index 2: `dict()` keeps only the last, the keys are still `[0, 1, 2]`, so chunk 2 silently gets one of two vectors. **Finding:** no test covered it; the review added "an extra vector" and proved it fails without the length check |
 
+## Defend the PR (PR #36, 2026-12-20)
+| Q | Question | Result | The point |
+|---|---|---|---|
+| D1 | Code reading: attempts get 503, 503, 503, 503, then 429. Which code is raised? | ✅ `EMBEDDING_RATE_LIMITED`, because the last error is the 429 | Only the **last** error's status picks the code; the four 503s are only logged. The cause chain (`__cause__`) keeps that last error |
+| D2 | Why all-or-nothing instead of returning the vectors of batches 1–2? | ❌ thought batches 3–6 failed because a chunk was too large → full answer given | `CHUNK_TOO_LARGE` is checked for **all** chunks before any request, so it can't fail midway. Partial results leave chunks with no vector: they are silently unsearchable. Embedding has no side effects, so retrying the whole document later is safe; the cost is re-paying for batches 1–2, which is small |
+| D3 | Ten workers share one rate limit. What goes wrong, what would you do? | ✅ core idea: a shared budget in Redis that each worker checks before a request | Missing: count **tokens** as well as requests (TPM), make check-and-take **atomic** (a Lua script) so two workers can't both take the last slot, and add it only when measurements show many 429s (ADR-0013 defers it) |
+
 ## Check-question results (honest record)
 | Q | Topic | Result |
 |---|---|---|
