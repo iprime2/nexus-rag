@@ -475,6 +475,7 @@ flowchart TD
 | Catch every `IntegrityError` | a real bug (missing tenant) reads as "duplicate" | `test_other_integrity_errors_are_not_reported_as_duplicates` |
 | No savepoint | the loser's session is unusable; 500 | `test_two_identical_uploads_at_once_make_one_document` |
 | Fetch by ID, then check the tenant | another tenant's document leaks | `test_another_tenants_document_looks_exactly_like_a_missing_one` |
+| Keep the request's read transaction open during slow work (F1) | each upload holds a pooled connection for minutes; about 10 slow uploads exhaust the pool (5 + 5) and every other request times out | `test_a_slow_upload_does_not_hold_a_connection_while_streaming`, `test_a_parse_in_progress_does_not_hold_a_connection` (pool of one) |
 
 ### Planned tests (to write first)
 Exactly `LIMIT` accepted, `LIMIT + 1` → 413 with no `Content-Length` and no temp file left · a valid PDF fed in 1-byte pieces is accepted · wrong type → 415 · a renamed file is typed by its bytes · duplicate → 200 with the same `document_id` · two uploads at once → one document, one `created`, one `duplicate` (real Postgres) · a non-checksum `IntegrityError` is not reported as a duplicate · other tenant → 404 with a body identical to a random ID's · poison PDF ends failed with no crash (L5).
@@ -501,6 +502,15 @@ All written first and passing (2026-12-20): unit `test_sniff.py`, `test_upload.p
 | R1 | 2 s upload deadline; body in 1 s, parse takes 5 s: what status? | Partly right: the status comes from processing, not a timeout; the mechanism was missed | `deadline.reschedule(None)` switches the deadline off once the body is in, so the deadline covers *receiving* only → `201`. Parsing has its own 60 s limit in the child process |
 | R2 | Register without `begin_nested()`, lose the race: what does the client get? | ❌ (said "421", and that the other upload then goes in); answer given | The failed INSERT puts the whole Postgres transaction in the *aborted* state: every later statement fails ("current transaction is aborted") until a rollback, and SQLAlchemy's session refuses queries too. The re-read of the winner fails → `500`. The savepoint rolls back only the registration, so the re-read works → `200 duplicate` |
 | R3 | Drop `+ FORM_OVERHEAD_BYTES` from the early check | ✅ "Content-Length is the request length" | It measures the whole multipart body: file + boundary lines + part headers. A file of exactly 50 MiB has a body a few hundred bytes larger, so it would get a wrong `413` (the Q2 off-by-one in a new form). The exact file limit is still enforced while streaming |
+
+### Defense (PR #33, 2026-12-20): defended ✅
+| Q | Question | Result | The point |
+|---|---|---|---|
+| D1 | (code-reading) the client disconnects mid-parse: what happens to the child? | ✅ The owner said the work goes on and `finally` always runs. **Claude's premise was wrong**: a test on uvicorn 0.56 / Starlette 1.10 showed a disconnect does *not* cancel the handler | Mid-body: `ClientDisconnect` → `400`, temp file deleted. Mid-parse: the parse finishes and is stored; a retry gets `200 duplicate`. The kill in `finally` runs on shutdown, on a caller's own timeout and on any exception |
+| D2 | Why a child process, not a thread with `wait_for`? | ✅ can be killed; own address space | Add: `RLIMIT_AS` caps the child alone; a C-level crash kills only the child. Cost: process start (forkserver preload) and pickling the result |
+| D3 | 10× uploads: what breaks first? | Partly: queueing ✅; "OOM" ❌ (parsing is capped at 2 × 1 GiB and waiting uploads are on disk) | What broke first was the **database pool** → finding F1, fixed in the PR. H2 then answers `202` in under a second and parses in separately scaled workers |
+
+**F1 (finding 1):** the API-key lookup and the duplicate check left their read-only transaction open, so each upload held a pooled connection (*idle in transaction*) through streaming and parsing. Fix (owner chose option A): end the read-only transaction after the key lookup (in the auth dependency, so every route benefits) and after the duplicate check. Rejected: B, short sessions inside `ingest_upload` (bigger change H2 rewrites anyway); C, defer to H2 (fails the production bar).
 
 ### Interview questions
 - **"How do you enforce an upload size limit?"** Count bytes while streaming and stop at the first piece past the limit; `Content-Length` is only an early reject because it can be missing and the client writes it. Add a proxy limit in front.

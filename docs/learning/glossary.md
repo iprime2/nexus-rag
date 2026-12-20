@@ -114,6 +114,8 @@ See `docs/PROJECT_STATUS.md` and [ADR-0014](../adr/0014-revised-v1-schedule.md) 
 | Cooperative cancellation | — | A task is stopped only at its next `await`. Code with no `await` (a thread, a busy loop) can't be cancelled this way |
 | RLIMIT_AS | Resource limit: address space | An operating-system cap on a process's memory; allocations past it fail with `MemoryError` (Linux) |
 | Generator | — | A function with `yield`. Calling it runs nothing; its body (and its errors) run when it is iterated |
+| F1 | Finding 1 (H1 defense) | Each upload held a pooled database connection while streaming and parsing; fixed by ending read-only transactions early |
+| Idle in transaction | — | A connection whose transaction is open but doing nothing; it can't return to the pool and may hold locks |
 | Problem details | RFC 9457 (Request for Comments 9457) | A standard JSON error body (`type`, `title`, `status`, `detail`) served as `application/problem+json`; we add `code` and `request_id` |
 | Savepoint | — | A marker inside a transaction (`SAVEPOINT`, SQLAlchemy `begin_nested()`); rolling back to it undoes only the work after it, so the transaction stays usable |
 | Forkserver | — | A `multiprocessing` start method: a small server process, started once with modules preloaded, forks each new child. Faster than spawn, safer than forking a threaded parent |
