@@ -47,7 +47,7 @@ async def embed_chunks(
 ## 6. Rules
 1. **Greedy batching:** walk the chunks in order; a chunk joins the current batch unless that would make it exceed `max_items` or `max_tokens` (`>`: exactly the limit is allowed); otherwise the batch is closed and a new one starts.
 2. Batches are sent **one after another** (concurrency belongs to H2's workers and the rate limiter, not here).
-3. **Retry** (V4): 429, 500/502/503/504, timeouts, dropped connections. **Fail fast:** 400, 401, 403, 404.
+3. **Retry** (V4): 429, 500/502/503/504, timeouts, dropped connections; also 408 and 409, which OpenAI uses for temporary conditions (added while building, from the SDK's own retry list). **Fail fast:** 400, 401, 403, 404.
 4. **Backoff** (V3): before retry `r` (0-based), sleep `random(0, min(cap, base × 2^r))`; if the provider sent `Retry-After`, sleep at least that long.
 5. Every retry is logged (`embedding.retry`: batch index, attempt, status, sleep).
 
@@ -71,6 +71,7 @@ async def embed_chunks(
 | `EMBEDDING_REJECTED` | 400/401/403/404: at once, no retry |
 | `EMBEDDING_BAD_RESPONSE` | wrong vector count or length |
 | `CHUNK_TOO_LARGE` | one chunk exceeds `max_tokens` |
+| `EMBEDDING_NOT_CONFIGURED` | the OpenAI provider is built without `NEXUS_OPENAI_API_KEY` (added while building) |
 
 ## 9. Spec tests (fake provider, fake sleep)
 1. Limits 3 items / 1,000 tokens, token counts `[400, 500, 200, 300, 900, 100]` → **3 calls** with batches `[400, 500]`, `[200, 300]`, `[900, 100]`; 6 vectors in input order (Q13).
