@@ -350,7 +350,7 @@ sequenceDiagram
 
 ## Hardening H1: the upload API (in progress)
 
-Scope ([ADR-0015](../adr/0015-roadmap-aligned-local-and-public-v1.md), tracker l3-1, target 2026-12-22): `POST /v1/documents` + `GET /v1/documents/{id}`, store the file, dedupe, size and type limits, process **inline** with `ingest_file`. Code: not built yet · Lessons in chat 2026-12-19 (L1–L5, Q1–Q10).
+Scope ([ADR-0015](../adr/0015-roadmap-aligned-local-and-public-v1.md), tracker l3-1, target 2026-12-22): `POST /v1/documents` + `GET /v1/documents/{id}`, store the file, dedupe, size and type limits, process **inline** with `ingest_file`. Code: not built yet · Lessons in chat 2026-12-19/20 (L1–L5, Q1–Q10).
 
 ### Owner decisions so far
 | # | Question | Decision | Why |
@@ -359,9 +359,11 @@ Scope ([ADR-0015](../adr/0015-roadmap-aligned-local-and-public-v1.md), tracker l
 | U2 | Filename / Content-Type disagree with the bytes | **The bytes decide.** The claimed type is logged next to the detected one, and the response carries `detected_type` | The bytes are the only signal we can check. Rejecting on client claims blocks honest users (`report.PDF`, `application/octet-stream`) and stops no attacker |
 | U3 | Response for a duplicate upload | **`200` with the existing document** (`"outcome": "duplicate"`); a new document gets **`201`** (`"outcome": "created"`) | Idempotent create: a double-click or a retry after a timeout is harmless. Matches the batch spec's `duplicate` outcome. Rejected: `409` (every client needs special code for a non-error) |
 | U4 | Another tenant's document | **Keep `404`** ([ADR-0008](../adr/0008-tenant-isolation-strategy.md)) | The owner first argued for `403` with a clear message; after the oracle argument (only a prober ever sees it; GitHub returns `404` for private repos) the owner chose to keep `404`. `403` stays right for role failures *inside* a tenant |
+| U5 | What a failed upload leaves behind (poison PDF) | **`422` with the error code, no row stored** | Matches `ingest_file`'s "pure steps first"; no migration; no poison file kept in S3. Inline processing tells the client at once. From H2, the job row's existing `error_code` records failures. Rejected: a stored `FAILED` version (needs a migration or job rows now, against K3) |
+| U6 | Containing hangs and memory bombs | **A fresh child process per parse**, killed after a timeout and capped in memory (`RLIMIT_AS`); numbers set in config | Python can't kill a thread (Q9), so `wait_for` around `to_thread` only stops the waiting. A process can be killed and its memory capped. Rejected: thread + `wait_for` (leaks threads); waiting for H2 (fails the production bar) |
 
 Already decided elsewhere: **50 MB per file**, configurable (requirement A-5) · inline processing until H2 (ADR-0015).
-Still open: L5 (does a failed upload leave a `FAILED` version or no row?), an upload deadline, the response shape, the limit in config.
+Still open: the implementation plan's numbers (limits, deadlines, concurrency) and the local object-store setup for tests.
 
 ### L1: streaming and the size limit
 - **Naive:** `body = await request.body()` then `if len(body) > LIMIT`. The whole body is in RAM (briefly about 2×, because Starlette joins the pieces) before the check runs, and the server waits for every byte. Size × concurrency → OOM kill → every tenant's requests on that process die.
@@ -415,6 +417,18 @@ sequenceDiagram
 - **Why the tenant goes in the `WHERE` clause (Q7):** another tenant's row never enters memory, so nothing added between a fetch and a check (a log line, an error message, a `DELETE`) can touch it; "missing" and "not yours" share one code path; and the safe pattern is the one that gets copied. *What you never load, you can never leak.*
 - **Dedupe is tenant-scoped too (Q8):** the same PDF uploaded by tenant B is a new document (`201`), because the index is `(tenant_id, checksum)` and `find_live_version` filters by tenant. A global `checksum` index would tell B that another tenant holds this exact file, hand B tenant A's `document_id`, and leave B's own copy unsearchable.
 
+### L5: a poison PDF fails safely
+| Kind of poison | Today | H1 |
+|---|---|---|
+| Known bad file (encrypted, corrupt, no text, too many pages) | `ExtractionError` with a code, nothing written | `422` with that code (U5) |
+| Unexpected exception inside pypdf | `500` (only `PdfReadError`, `ValueError`, `OSError` are caught) | Caught at the process boundary → `422` with a generic code; stack trace logged |
+| Hang (endless loop) | the request never ends; a thread is stuck forever | Child process killed after the timeout → `422` |
+| Memory bomb | OOM kill of the whole API process | `RLIMIT_AS` makes the child fail alone → `422` |
+
+**`asyncio.to_thread`** runs a blocking function in the loop's default `ThreadPoolExecutor` (`min(32, cpus + 4)` threads, 8 in the dev container), copying contextvars so log lines keep the request ID. It keeps the event loop responsive for I/O, but gives no CPU parallelism (the GIL) and can't be stopped.
+**`asyncio.wait_for` / `asyncio.timeout`** cancel cooperatively: `CancelledError` is raised at the task's next `await`. Around `to_thread` that only stops the *waiting*: a demo (2-second timeout on a 6-second function) showed the thread printing until 6 s, and `asyncio.run` waiting for it at shutdown. TypeScript equivalent: `Promise.race([work, timeout])`.
+**Generators are lazy (Q10):** calling `extract_pdf(path)` runs nothing; its errors appear where it is iterated. Wrap the iteration (or `list(...)` it) inside the `try`.
+
 ### Planned tests (to write first)
 Exactly `LIMIT` accepted, `LIMIT + 1` → 413 with no `Content-Length` and no temp file left · a valid PDF fed in 1-byte pieces is accepted · wrong type → 415 · a renamed file is typed by its bytes · duplicate → 200 with the same `document_id` · two uploads at once → one document, one `created`, one `duplicate` (real Postgres) · a non-checksum `IntegrityError` is not reported as a duplicate · other tenant → 404 with a body identical to a random ID's · poison PDF ends failed with no crash (L5).
 
@@ -429,6 +443,8 @@ Exactly `LIMIT` accepted, `LIMIT + 1` → 413 with no `Content-Length` and no te
 | Q6 | Bug in the duplicate handler | `existing` may be `None` ✅; catch-all `IntegrityError` → answer given |
 | Q7 | Tenant in `WHERE` vs fetch-then-check | ❌ argued for `403` instead; full answer given; kept `404` (U4) |
 | Q8 | Same file in another tenant | (a) ❌ (said `200 duplicate`; it is `201`); (b) partly ("checksum leaks": the leak is that the file exists in another tenant, plus its ID); full answer given |
+| Q9 | `wait_for` around `to_thread` on an endless loop | (a) ✅ (a 5xx); (b) ❌ (said the thread is terminated); full answer given, plus a demo |
+| Q10 | `try` around a generator call | ❌ for the reason; "move the join into the `try`" would fix it; full answer given |
 
 ### Interview questions
 - **"How do you enforce an upload size limit?"** Count bytes while streaming and stop at the first piece past the limit; `Content-Length` is only an early reject because it can be missing and the client writes it. Add a proxy limit in front.

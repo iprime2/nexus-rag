@@ -15,7 +15,7 @@ See `docs/PROJECT_STATUS.md` and [ADR-0014](../adr/0014-revised-v1-schedule.md) 
 | D1 | Deployment 1 | One AWS deployment over HTTPS + demo video; finishing it is **v1** |
 | v1 | Version 1 | The first portfolio-ready release (ADR-0013, dates in ADR-0014) |
 | L1–L5 | H1 lessons 1–5 | L1 streaming and the size limit, L2 real file type (magic bytes), L3 two identical uploads at once, L4 404 vs 403 for another tenant, L5 poison PDF fails safely |
-| U1–U3 | H1 upload decisions 1–3 | Upload format, type mismatch, duplicate response (see `02-ingestion-concepts.md` → H1) |
+| U1–U6 | H1 upload decisions 1–6 | Upload format, type mismatch, duplicate response, 404 for other tenants, failed upload → 422, parsing in a child process (see `02-ingestion-concepts.md` → H1) |
 | PR A–F | Mentor follow-up PRs | The six PRs (#13–#18) after the 2026-11-25 mentor review |
 
 ## RAG and AI terms
@@ -106,6 +106,12 @@ See `docs/PROJECT_STATUS.md` and [ADR-0014](../adr/0014-revised-v1-schedule.md) 
 | IDOR / BOLA | Insecure Direct Object Reference / Broken Object Level Authorization | Fetching a resource by ID without checking it belongs to the caller. OWASP API Top 10 #1 |
 | OWASP | Open Worldwide Application Security Project | Publishes the Top 10 lists of common web and API security risks |
 | Oracle (security) | — | A response difference that leaks a secret, e.g. 403 vs 404 revealing which IDs exist |
+| GIL | Global Interpreter Lock | Lets only one thread run Python code at a time. Threads help with I/O waits, not with CPU-heavy Python work |
+| Thread pool | `ThreadPoolExecutor` | A fixed set of worker threads; `asyncio.to_thread` uses the default one (`min(32, cpus + 4)` threads) |
+| contextvars | — | Per-request variables (like the request ID) that follow async code and are copied into `to_thread` calls |
+| Cooperative cancellation | — | A task is stopped only at its next `await`. Code with no `await` (a thread, a busy loop) can't be cancelled this way |
+| RLIMIT_AS | Resource limit: address space | An operating-system cap on a process's memory; allocations past it fail with `MemoryError` (Linux) |
+| Generator | — | A function with `yield`. Calling it runs nothing; its body (and its errors) run when it is iterated |
 | FDE | Forward Deployed Engineer | An engineer who builds and deploys solutions directly with customers |
 
 ## Aviation terms (FAA dataset)
