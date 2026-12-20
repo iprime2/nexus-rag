@@ -227,6 +227,9 @@ async def test_vectors_are_put_back_in_input_order() -> None:
     [
         pytest.param(lambda pairs: pairs[:-1], id="one vector short"),
         pytest.param(lambda pairs: [pairs[0], pairs[0], pairs[2]], id="an index twice"),
+        # 4 pairs for 3 texts: dict() keeps one of the two index-2 vectors, so
+        # only the length check notices (review gate R3).
+        pytest.param(lambda pairs: [*pairs, (2, pairs[0][1])], id="an extra vector"),
         pytest.param(lambda pairs: [(i, v[:-1]) for i, v in pairs], id="wrong length"),
     ],
 )

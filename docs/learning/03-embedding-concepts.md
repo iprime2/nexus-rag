@@ -89,6 +89,13 @@ flowchart TD
 | Return partial results | some chunks never get vectors | `test_a_batch_that_fails_for_good_gives_no_partial_result` |
 | A chunk bigger than any batch | endless loop or a rejected request | `test_a_batch_must_fit_the_largest_chunk` (startup), `test_a_chunk_bigger_than_any_batch_is_rejected_before_any_call` |
 
+## Review gate (PR #36, 2026-12-20)
+| Q | Question | Result | The point |
+|---|---|---|---|
+| R1 | `plan_batches` with ≤ 2 items, ≤ 1,000 tokens on `[600, 300, 50, 700]` | ❌ said `[600]`, `[300, 50]`, `[700]` (the 2-item rule was understood) | `[600, 300]` (900 tokens, 2 items: full), then `[50, 700]` (750). Here the **item** limit closes the first batch, not tokens |
+| R2 | `jitter=lambda: 0.0` in production during a 429 storm | ❌ described backoff in general; said jitter "keeps increasing" | `delay = 0 × limit = 0`: all 5 attempts fire at once, from every worker together (a thundering herd). Only `Retry-After`, through `max(delay, retry_after)`, still forces a wait. Jitter picks a random *fraction*; the exponential *limit* is what grows |
+| R3 | Which malformed answer slips through without `len(answer) != expected` | Stuck → full answer given | 4 pairs for 3 texts, two with index 2: `dict()` keeps only the last, the keys are still `[0, 1, 2]`, so chunk 2 silently gets one of two vectors. **Finding:** no test covered it; the review added "an extra vector" and proved it fails without the length check |
+
 ## Check-question results (honest record)
 | Q | Topic | Result |
 |---|---|---|
