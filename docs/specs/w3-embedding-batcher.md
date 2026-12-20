@@ -1,6 +1,6 @@
 # W3 embedding batcher spec
 
-- **Status:** Draft, waiting for the owner's approval (2026-12-20)
+- **Status:** Approved by the owner (2026-12-20)
 - **Authorship:** the decisions V1–V4 were **chosen by the owner** from Claude's recommendations. After one hint round, the owner asked for the answer (speed rule, hint-ladder step 4), so **Claude wrote this text**. See [ownership.md](../learning/ownership.md).
 - **Code (planned):** `app/ingestion/embedding/` · **Tests:** `tests/unit/embedding/`
 - **Lessons:** [03-embedding-concepts.md](../learning/03-embedding-concepts.md) (E1–E3, Q11–Q16)

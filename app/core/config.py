@@ -22,6 +22,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import URL
 
 from app.ingestion.chunking.models import MIN_CHUNK_SIZE, ChunkingSettings
+from app.ingestion.embedding.models import PROVIDER_MAX_INPUTS, EmbeddingSettings
 
 
 class Environment(StrEnum):
@@ -112,6 +113,20 @@ class Settings(BaseSettings):
     extraction_memory_mb: int = Field(default=1024, ge=256)
     max_concurrent_extractions: int = Field(default=2, ge=1, le=32)
 
+    # Embedding (W3, docs/specs/w3-embedding-batcher.md). Batches hold at most
+    # this many chunks AND tokens (V2); temporary provider failures are retried
+    # with full-jitter backoff (V3). Only our code retries: the SDK's own
+    # retries are switched off (V1).
+    embedding_model: str = "text-embedding-3-small"  # requirement A-11
+    embedding_dimensions: int = Field(default=1536, ge=1)
+    embedding_batch_max_items: int = Field(default=256, ge=1, le=PROVIDER_MAX_INPUTS)
+    embedding_batch_max_tokens: int = Field(default=50_000, ge=1)
+    embedding_max_attempts: int = Field(default=5, ge=1, le=10)
+    embedding_backoff_base_seconds: float = Field(default=1.0, gt=0)
+    embedding_backoff_cap_seconds: float = Field(default=16.0, gt=0)
+    embedding_request_timeout_seconds: float = Field(default=30.0, gt=0)
+    openai_api_key: SecretStr | None = None  # only needed for real embedding calls
+
     @property
     def database_url(self) -> URL:
         """SQLAlchemy URL for the async psycopg driver.
@@ -128,8 +143,28 @@ class Settings(BaseSettings):
         )
 
     @property
+    def embedding(self) -> EmbeddingSettings:
+        return EmbeddingSettings(
+            model=self.embedding_model,
+            dimensions=self.embedding_dimensions,
+            batch_max_items=self.embedding_batch_max_items,
+            batch_max_tokens=self.embedding_batch_max_tokens,
+            max_attempts=self.embedding_max_attempts,
+            backoff_base_seconds=self.embedding_backoff_base_seconds,
+            backoff_cap_seconds=self.embedding_backoff_cap_seconds,
+            request_timeout_seconds=self.embedding_request_timeout_seconds,
+        )
+
+    @property
     def chunking(self) -> ChunkingSettings:
         return ChunkingSettings(chunk_size=self.chunk_size, chunk_overlap=self.chunk_overlap)
+
+    @model_validator(mode="after")
+    def _a_batch_fits_the_largest_chunk(self) -> Self:
+        # Q14: a chunk larger than any batch would fit nowhere. Refuse to start.
+        if self.embedding_batch_max_tokens < self.chunk_size:
+            raise ValueError("NEXUS_EMBEDDING_BATCH_MAX_TOKENS must be at least NEXUS_CHUNK_SIZE")
+        return self
 
     @model_validator(mode="after")
     def _overlap_is_smaller_than_chunk(self) -> Self:
