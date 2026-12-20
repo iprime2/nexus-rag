@@ -350,7 +350,7 @@ sequenceDiagram
 
 ## Hardening H1: the upload API (in progress)
 
-Scope ([ADR-0015](../adr/0015-roadmap-aligned-local-and-public-v1.md), tracker l3-1, target 2026-12-22): `POST /v1/documents` + `GET /v1/documents/{id}`, store the file, dedupe, size and type limits, process **inline** with `ingest_file`. Code: not built yet · Lessons in chat 2026-12-19/20 (L1–L5, Q1–Q10).
+Scope ([ADR-0015](../adr/0015-roadmap-aligned-local-and-public-v1.md), tracker l3-1, target 2026-12-22): `POST /v1/documents` + `GET /v1/documents/{id}`, store the file, dedupe, size and type limits, process **inline** (until H2 adds the worker queue). Code: built 2026-12-20 in slices S1–S4 (see "How the code works") · Lessons in chat 2026-12-19/20 (L1–L5, Q1–Q10).
 
 ### Owner decisions so far
 | # | Question | Decision | Why |
@@ -363,7 +363,13 @@ Scope ([ADR-0015](../adr/0015-roadmap-aligned-local-and-public-v1.md), tracker l
 | U6 | Containing hangs and memory bombs | **A fresh child process per parse**, killed after a timeout and capped in memory (`RLIMIT_AS`); numbers set in config | Python can't kill a thread (Q9), so `wait_for` around `to_thread` only stops the waiting. A process can be killed and its memory capped. Rejected: thread + `wait_for` (leaks threads); waiting for H2 (fails the production bar) |
 
 Already decided elsewhere: **50 MB per file**, configurable (requirement A-5) · inline processing until H2 (ADR-0015).
-Still open: the implementation plan's numbers (limits, deadlines, concurrency) and the local object-store setup for tests.
+
+**Implementation plan decisions (owner chose the recommendations, 2026-12-20):**
+| # | Question | Decision | Why |
+|---|---|---|---|
+| P1 | Does a duplicate upload re-process the file? | **No.** The API looks for a live duplicate *before* parsing and returns it at once | Otherwise anyone can burn CPU by re-uploading one file. The CLI keeps K2 (re-chunk) |
+| P2 | Numbers (all in config, `NEXUS_*`) | **50 MiB** per file · **120 s** upload deadline · **60 s** extraction timeout · **1 GiB** child memory cap · **2** parses at once per API process | 50 MiB is requirement A-5; 120 s fits 50 MiB at about 4 Mbit/s; worst case 2 × 1 GiB fits a small VM. **Not load-tested yet** (Phase 7), so no capacity claim |
+| P3 | S3 for local integration tests (no Docker in the cloud container) | The **pinned SeaweedFS 4.54 binary** (the `docker-compose.yml` version) next to a local Postgres | Same server as CI and compose, so the tests mean the same thing |
 
 ### L1: streaming and the size limit
 - **Naive:** `body = await request.body()` then `if len(body) > LIMIT`. The whole body is in RAM (briefly about 2×, because Starlette joins the pieces) before the check runs, and the server waits for every byte. Size × concurrency → OOM kill → every tenant's requests on that process die.
@@ -374,13 +380,13 @@ Still open: the implementation plan's numbers (limits, deadlines, concurrency) a
 
 **How `request.stream()` works:** pull-based. uvicorn reads the socket (up to about 64 KiB at a time) and passes ASGI messages `{"body": …, "more_body": …}`; Starlette's async generator yields each `body`. Piece sizes depend on the network (1 byte to about 64 KiB). If the app is slow, uvicorn stops reading the socket (backpressure), so memory stays bounded. The stream can be read once. There is no read deadline by default (slowloris), so H1 needs one. Our only middleware (`request_context.py`) is pure ASGI and doesn't read the body.
 
-**How `python-multipart` fits:** a state machine. `parser.write(piece)` takes pieces of any size and fires callbacks (`on_part_begin`, `on_header_*`, `on_part_data`, `on_part_end`, `on_end`). It handles a boundary split across two pieces, which is why we don't write our own. Callbacks are synchronous, so they only record events and the async loop handles them (the same pattern Starlette uses).
+**How `python-multipart` fits:** a state machine. `parser.write(piece)` takes pieces of any size and fires callbacks (`on_part_begin`, `on_header_*`, `on_part_data`, `on_part_end`, `on_end`). It handles a boundary split across two pieces, which is why we don't write our own. Callbacks are synchronous. Starlette's own parser only records events in them and handles the events in the async loop; **ours does the work inside the callbacks** (count, hash, sniff, write to the temp file), because all of it is fast, synchronous and bounded by the piece size. A limit breach raises `UploadError` inside the callback, and the exception comes out of `parser.write(...)`.
 
 TypeScript equivalent: `for await (const chunk of req)` with busboy / Multer `limits.fileSize`.
 
 ### L2: the real file type (magic bytes)
 - Extension and `Content-Type` are written by the client (browsers guess from the extension). `MIME_TYPES_BY_SUFFIX` is fine for the CLI, not for uploads.
-- **Magic bytes:** PDF starts with `%PDF-` (`25 50 44 46 2D`). Plain text has no signature: no NUL bytes in the first KiB and valid UTF-8.
+- **Magic bytes:** PDF starts with `%PDF-` (`25 50 44 46 2D`). Plain text has no signature: we accept it when the first 8 KiB contain **no binary control bytes** (anything below `0x20` except tab, LF, FF, CR). As built, there is **no UTF-8 check**: the text extractor falls back to cp1252, so a Windows-1252 file is still readable text.
 - **Allowlist** (PDF, TXT), not a denylist → `415 Unsupported Media Type`, code `UNSUPPORTED_TYPE`.
 - **Buffer before deciding:** pieces can be tiny (`b"%PD"`), so collect the first 8 KiB, or the whole file if it is smaller, then sniff once.
 - **Magic bytes are a type gate, not a security check.** An attacker can start any file with `%PDF-`. Safety comes from strict parsing (`extract_pdf` turns `PdfReadError` into `CORRUPT_DOCUMENT`), never executing content, parser limits, and safe serving headers later (`X-Content-Type-Options: nosniff`, `Content-Disposition: attachment`). A valid PDF is not automatically a safe one.
@@ -429,8 +435,51 @@ sequenceDiagram
 **`asyncio.wait_for` / `asyncio.timeout`** cancel cooperatively: `CancelledError` is raised at the task's next `await`. Around `to_thread` that only stops the *waiting*: a demo (2-second timeout on a 6-second function) showed the thread printing until 6 s, and `asyncio.run` waiting for it at shutdown. TypeScript equivalent: `Promise.race([work, timeout])`.
 **Generators are lazy (Q10):** calling `extract_pdf(path)` runs nothing; its errors appear where it is iterated. Wrap the iteration (or `list(...)` it) inside the `try`.
 
+### How the code works
+```mermaid
+flowchart TD
+    A[POST /v1/documents] --> B{Content-Length far over the limit?}
+    B -- yes --> E413[413 FILE_TOO_LARGE]
+    B -- no --> C[receive_upload: stream multipart under the 120 s deadline]
+    C -- byte count over the limit --> E413
+    C -- first 8 KiB not PDF or text --> E415[415 UNSUPPORTED_TYPE]
+    C -- too slow --> E408[408 UPLOAD_TIMEOUT]
+    C -- body received, temp file + SHA-256 --> D{live duplicate in this tenant?}
+    D -- yes --> R200[200 duplicate]
+    D -- no --> F[IsolatedExtractor: parse in a child process]
+    F -- bad file, hang, memory bomb, crash --> E422[422 with the error code, nothing stored]
+    F -- pages --> G[chunk, upload to S3, register inside a savepoint]
+    G -- lost the race: live-checksum constraint --> R200
+    G -- registered --> R201[201 created]
+```
+| File | Role |
+|---|---|
+| `app/ingestion/upload.py` | `receive_upload`: an async context manager. Feeds `request.stream()` into `MultipartParser`; the callbacks count (`>` limit → 413), hash, sniff after 8 KiB and write the temp file. The temp file is always deleted on exit, success or error |
+| `app/ingestion/extraction/sniff.py` | `sniff_mime_type(head)`: `%PDF-` at offset 0, or no binary control bytes → text; otherwise `None` (415) |
+| `app/ingestion/extraction/isolated.py` | `IsolatedExtractor.extract`: a semaphore slot, then a child process (forkserver, parser preloaded) with `RLIMIT_AS`; the answer comes back over a one-way pipe. Timeout, crash or no answer → kill + `ExtractionError`. Also kills the child if the caller is cancelled |
+| `app/ingestion/ingest.py` | `ingest_upload`: duplicate check first (P1) → extract → chunk → S3 → register in `begin_nested()`. Catches only the `uq_document_versions_tenant_checksum_live` violation and re-reads the winner. Does not commit: the route does |
+| `app/ingestion/documents.py` | `get_document(session, tenant_id, id)`: the tenant is in the `WHERE` clause (L4) |
+| `app/api/routes/documents.py` | The two routes; `asyncio.timeout` around receiving only (`reschedule(None)` once the body is in); the token counter is built on first use |
+| `app/api/errors.py` | Problem-details (RFC 9457) responses: `type`, `title`, `status`, `detail`, `code`, `request_id`, media type `application/problem+json` |
+
+**Why a savepoint:** a failed INSERT aborts the whole Postgres transaction. `session.begin_nested()` (a `SAVEPOINT`) rolls back only the registration, so the same session can still re-read the winner after a lost race.
+
+### What breaks if it's done wrong (and the test that proves it isn't)
+| Mistake | Effect | Test |
+|---|---|---|
+| `>=` instead of `>` | a file of exactly the limit gets 413 | `test_a_file_of_exactly_the_limit_is_accepted` (unit + API) |
+| Sniff the first piece only | a valid PDF sent in 1-byte pieces gets 415 | `test_one_byte_pieces_give_the_same_result` |
+| No deadline on the body | slowloris holds a connection forever | `test_a_slow_upload_hits_the_deadline` |
+| `wait_for` around a thread | a hung parse keeps a thread for ever | `test_a_hanging_parse_is_killed_at_the_timeout` (pid gone in under 4 s) |
+| No memory cap | a memory bomb OOM-kills the API process | `test_a_memory_bomb_fails_in_the_child_only` |
+| Catch every `IntegrityError` | a real bug (missing tenant) reads as "duplicate" | `test_other_integrity_errors_are_not_reported_as_duplicates` |
+| No savepoint | the loser's session is unusable; 500 | `test_two_identical_uploads_at_once_make_one_document` |
+| Fetch by ID, then check the tenant | another tenant's document leaks | `test_another_tenants_document_looks_exactly_like_a_missing_one` |
+
 ### Planned tests (to write first)
 Exactly `LIMIT` accepted, `LIMIT + 1` → 413 with no `Content-Length` and no temp file left · a valid PDF fed in 1-byte pieces is accepted · wrong type → 415 · a renamed file is typed by its bytes · duplicate → 200 with the same `document_id` · two uploads at once → one document, one `created`, one `duplicate` (real Postgres) · a non-checksum `IntegrityError` is not reported as a duplicate · other tenant → 404 with a body identical to a random ID's · poison PDF ends failed with no crash (L5).
+
+All written first and passing (2026-12-20): unit `test_sniff.py`, `test_upload.py`, `test_isolated.py`; integration `test_ingest_upload.py`, `test_documents_api.py`.
 
 ### Check-question results (honest record)
 | Q | Topic | Result |

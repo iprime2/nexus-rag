@@ -16,6 +16,8 @@ See `docs/PROJECT_STATUS.md` and [ADR-0014](../adr/0014-revised-v1-schedule.md) 
 | v1 | Version 1 | The first portfolio-ready release (ADR-0013, dates in ADR-0014) |
 | L1–L5 | H1 lessons 1–5 | L1 streaming and the size limit, L2 real file type (magic bytes), L3 two identical uploads at once, L4 404 vs 403 for another tenant, L5 poison PDF fails safely |
 | U1–U6 | H1 upload decisions 1–6 | Upload format, type mismatch, duplicate response, 404 for other tenants, failed upload → 422, parsing in a child process (see `02-ingestion-concepts.md` → H1) |
+| P1–P3 | H1 plan decisions 1–3 | No re-processing of duplicates, the limit numbers, pinned SeaweedFS for local tests |
+| S1–S5 | H1 build slices 1–5 | S1 streaming receive + sniff, S2 child-process extraction, S3 `ingest_upload`, S4 API routes, S5 docs |
 | PR A–F | Mentor follow-up PRs | The six PRs (#13–#18) after the 2026-11-25 mentor review |
 
 ## RAG and AI terms
@@ -112,6 +114,10 @@ See `docs/PROJECT_STATUS.md` and [ADR-0014](../adr/0014-revised-v1-schedule.md) 
 | Cooperative cancellation | — | A task is stopped only at its next `await`. Code with no `await` (a thread, a busy loop) can't be cancelled this way |
 | RLIMIT_AS | Resource limit: address space | An operating-system cap on a process's memory; allocations past it fail with `MemoryError` (Linux) |
 | Generator | — | A function with `yield`. Calling it runs nothing; its body (and its errors) run when it is iterated |
+| Problem details | RFC 9457 (Request for Comments 9457) | A standard JSON error body (`type`, `title`, `status`, `detail`) served as `application/problem+json`; we add `code` and `request_id` |
+| Savepoint | — | A marker inside a transaction (`SAVEPOINT`, SQLAlchemy `begin_nested()`); rolling back to it undoes only the work after it, so the transaction stays usable |
+| Forkserver | — | A `multiprocessing` start method: a small server process, started once with modules preloaded, forks each new child. Faster than spawn, safer than forking a threaded parent |
+| Temp file | Temporary file | A file created for one request (`tempfile.mkstemp`) and always deleted afterwards |
 | FDE | Forward Deployed Engineer | An engineer who builds and deploys solutions directly with customers |
 
 ## Aviation terms (FAA dataset)

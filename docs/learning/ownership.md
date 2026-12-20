@@ -19,6 +19,9 @@ _Baseline set 2026-11-25 (mentor review): 32 modules, 0 owner-written. Owner con
 | `api/schemas/me.py` | `/v1/me` response model | #10 (2.1) | Claude | — | not yet |
 | `api/dependencies/auth.py` | `ApiKey` header → `TenantContext`; 401/403 | #10 (2.1) | Claude | — | not yet |
 | `api/dependencies/db.py` | One database session per request | #7 (1.5) | Claude | — | not yet |
+| `api/routes/documents.py` | `POST /v1/documents` (deadline, 201/200) and `GET /v1/documents/{id}` | H1 | Claude | **decisions** U1–U6 (lessons L1–L5, 2026-12-19/20) and plan P1–P3 (2026-12-20) chosen, U4 after arguing for `403`; lesson Q1–Q10 recorded honestly in `02-ingestion-concepts.md` (several answers given); plan, tests and code by Claude; review gate and defense **pending** | not yet |
+| `api/schemas/documents.py` | Upload and document response models | H1 | Claude | as above | not yet |
+| `api/errors.py` | Problem-details (RFC 9457) responses and handlers | H1 | Claude | as above | not yet |
 | `api/middleware/request_context.py` | Request ID, contextvars, access log | #5 (1.3) | Claude | — | not yet |
 
 ## Core (`app/core/`, `app/main.py`, `app/cli.py`)
@@ -71,6 +74,11 @@ _Baseline set 2026-11-25 (mentor review): 32 modules, 0 owner-written. Owner con
 | `ingestion/chunking/tokenizer.py` | `TokenCounter` protocol, tiktoken `cl100k_base` | W2a | Claude | as above | not yet |
 | `ingestion/chunk_store.py` | `chunk_id` (uuid5, D-7); `save_chunks`: delete + insert in the caller's transaction | W2b | Claude | **decisions** K1–K4 chosen (K1 after asking what production does; K2–K4 from recommendations, 2026-12-18); lesson Q9 ✅ (with correction), Q10 ❌ then corrected; plan and tests by Claude; review gate R1 ✅, R2 and R3 partly right with corrections (2026-12-18); **defended** 2026-12-19: D2 (uuid5 IDs) and D3 (write order across S3 and Postgres) restated in own words after the answers were given; D1 (tenant filter in the dedupe query, code-reading) answer given at hint-ladder step 4 | not yet (answers were given) |
 | `ingestion/ingest.py` | Checksum dedupe (K2), upload to object storage (K1), extract → chunk → save | W2b | Claude | as above | not yet |
+| ↳ `ingest_upload()` | API path: duplicate check first (P1), isolated extraction, register in a savepoint, lost race → duplicate | H1 | Claude | **decisions** U1–U6 (lessons L1–L5, 2026-12-19/20) and plan P1–P3 (2026-12-20) chosen, U4 after arguing for `403`; lesson Q1–Q10 recorded honestly in `02-ingestion-concepts.md` (several answers given); plan, tests and code by Claude; review gate and defense **pending** | not yet |
+| `ingestion/upload.py` | Streaming multipart: byte limit, SHA-256, sniff, temp file always deleted | H1 | Claude | as above | not yet |
+| `ingestion/extraction/sniff.py` | Magic-byte type gate (PDF, plain text) | H1 | Claude | as above | not yet |
+| `ingestion/extraction/isolated.py` | Parse in a killable, memory-capped child process | H1 | Claude | as above | not yet |
+| `ingestion/documents.py` | Tenant-scoped document read (tenant in the `WHERE` clause) | H1 | Claude | as above | not yet |
 
 ## Evaluation (`app/evaluation/`)
 
