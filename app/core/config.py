@@ -23,6 +23,7 @@ from sqlalchemy import URL
 
 from app.ingestion.chunking.models import MIN_CHUNK_SIZE, ChunkingSettings
 from app.ingestion.embedding.models import PROVIDER_MAX_INPUTS, EmbeddingSettings
+from app.vectorstore.models import VectorStoreSettings
 
 
 class Environment(StrEnum):
@@ -80,6 +81,13 @@ class Settings(BaseSettings):
     # Qdrant (vector store).
     qdrant_url: AnyHttpUrl = AnyHttpUrl("http://localhost:6333")
     qdrant_api_key: SecretStr | None = None
+    # W4 (VD3): reads and writes use the alias <prefix>; it points at the
+    # collection <prefix>__<embedding_model>__v<version> (ADR-0003). Bump the
+    # version to re-embed into a new collection, then switch the alias. Tests
+    # use their own prefix so they never touch a developer's data.
+    qdrant_collection_prefix: str = Field(default="chunks", pattern=r"^[a-z][a-z0-9_]{0,40}$")
+    qdrant_collection_version: int = Field(default=1, ge=1)
+    qdrant_timeout_seconds: int = Field(default=5, ge=1, le=60)
 
     # S3-compatible object storage. Leave the endpoint and keys unset on AWS:
     # boto3 then talks to real S3 and takes credentials from the IAM role.
@@ -126,6 +134,9 @@ class Settings(BaseSettings):
     embedding_backoff_cap_seconds: float = Field(default=16.0, gt=0)
     embedding_request_timeout_seconds: float = Field(default=30.0, gt=0)
     openai_api_key: SecretStr | None = None  # only needed for real embedding calls
+    # VD7 (W4): "fake" gives deterministic vectors with no network or key, for
+    # local stacks and CI. Production refuses it (see the validator below).
+    embedding_provider: Literal["openai", "fake"] = "openai"
 
     @property
     def database_url(self) -> URL:
@@ -156,6 +167,18 @@ class Settings(BaseSettings):
         )
 
     @property
+    def vector_store(self) -> VectorStoreSettings:
+        return VectorStoreSettings(
+            alias=self.qdrant_collection_prefix,
+            collection=(
+                f"{self.qdrant_collection_prefix}__{self.embedding_model}"
+                f"__v{self.qdrant_collection_version}"
+            ),
+            dimensions=self.embedding_dimensions,
+            timeout_seconds=self.qdrant_timeout_seconds,
+        )
+
+    @property
     def chunking(self) -> ChunkingSettings:
         return ChunkingSettings(chunk_size=self.chunk_size, chunk_overlap=self.chunk_overlap)
 
@@ -177,6 +200,18 @@ class Settings(BaseSettings):
         # A cross-field rule: each field is valid on its own, but this combination isn't.
         if self.environment is Environment.PRODUCTION and self.debug:
             raise ValueError("NEXUS_DEBUG must be false when NEXUS_ENVIRONMENT=production")
+        return self
+
+    @model_validator(mode="after")
+    def _production_embeds_for_real(self) -> Self:
+        # VD7: fake vectors would make search silently useless, and a missing key
+        # would only show up at the first upload. Both stop production at startup.
+        if self.environment is not Environment.PRODUCTION:
+            return self
+        if self.embedding_provider == "fake":
+            raise ValueError("NEXUS_EMBEDDING_PROVIDER=fake is not allowed in production")
+        if self.openai_api_key is None:
+            raise ValueError("NEXUS_OPENAI_API_KEY is required in production")
         return self
 
     @model_validator(mode="after")

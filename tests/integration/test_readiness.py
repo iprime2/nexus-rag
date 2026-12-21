@@ -17,11 +17,11 @@ pytestmark = pytest.mark.integration
 
 
 @pytest.fixture
-def ready_settings(db_settings: Settings) -> Iterator[Settings]:
-    """Settings for a fully provisioned environment, with a test-only bucket."""
+def ready_settings(vector_settings: Settings) -> Iterator[Settings]:
+    """Settings for a fully provisioned environment, with a test-only bucket and alias."""
     # S3 bucket names allow lowercase letters, digits, dots and hyphens; no underscores.
-    bucket = f"{db_settings.postgres_db.replace('_', '-')}-docs"
-    settings = db_settings.model_copy(update={"s3_bucket": bucket})
+    bucket = f"{vector_settings.postgres_db.replace('_', '-')}-docs"
+    settings = vector_settings.model_copy(update={"s3_bucket": bucket})
     s3 = create_s3_client(settings)
     ensure_bucket(s3, settings.s3_bucket)
     yield settings
@@ -85,6 +85,17 @@ async def test_wrong_s3_credentials_fail_object_storage(ready_settings: Settings
 
     assert code == 503
     assert statuses(body)["object_storage"] == "error"
+
+
+async def test_a_missing_search_alias_fails_qdrant(ready_settings: Settings) -> None:
+    # W4 (VD3): the setup job hasn't run for this prefix, so search can't work.
+    code, body, _ = await get_ready(
+        create_app(ready_settings.model_copy(update={"qdrant_collection_prefix": "never_set_up"}))
+    )
+
+    assert code == 503
+    assert statuses(body)["qdrant"] == "error"
+    assert statuses(body)["postgres"] == "ok"
 
 
 async def test_outdated_schema_is_not_ready(ready_settings: Settings) -> None:

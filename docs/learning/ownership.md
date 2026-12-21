@@ -32,10 +32,10 @@ _Baseline set 2026-11-25 (mentor review): 32 modules, 0 owner-written. Owner con
 | `core/config.py` | Typed fail-fast settings (`NEXUS_*`) | #4 (1.2) | Claude | — | not yet |
 | `core/logging.py` | structlog pipeline, redaction | #5 (1.3) | Claude | — | not yet |
 | `core/ids.py` | UUIDv7 generation | #7 (1.5) | Claude | — | not yet |
-| `core/readiness.py` | Concurrent dependency checks with timeouts | #8 (1.6) | Claude | — | not yet |
+| `core/readiness.py` | Concurrent dependency checks with timeouts; Qdrant ready only if the alias exists (W4) | #8 (1.6), W4 | Claude | — | not yet |
 | `core/redis.py` | Redis client factory | #8 (1.6) | Claude | — | not yet |
 | `core/tenancy.py` | `TenantContext` | #10 (2.1) | Claude | — | not yet |
-| `cli.py` | Operator CLI: tenants, keys, `extract`, `ingest`, `check-golden-set` | #10 (2.1), #12 (W1), #17, W2b | Claude | — | not yet |
+| `cli.py` | Operator CLI: tenants, keys, `extract`, `ingest` (now indexes, W4), `search` (tenant from an API key at a hidden prompt, W4), `check-golden-set` | #10 (2.1), #12 (W1), #17, W2b, W4 | Claude | — | not yet |
 
 ## Auth (`app/auth/`)
 
@@ -82,6 +82,25 @@ _Baseline set 2026-11-25 (mentor review): 32 modules, 0 owner-written. Owner con
 | `ingestion/embedding/batcher.py` | Greedy batches (items + tokens), full-jitter retries, all-or-nothing, vectors matched by index | W3 | Claude | **decisions** V1–V4 chosen (all recommendations, 2026-12-20); lessons E1–E3 with Q11–Q16 recorded honestly; spec text by Claude at the owner's request after one hint round (hint-ladder step 4), approved by the owner; code and tests by Claude; review gate 2026-12-20: R1 ❌, R2 ❌, R3 answer given (found a missing test, added); defense 2026-12-20: D1 ✅ (code reading), D2 ❌ answer given, D3 ✅ (shared Redis budget; atomicity and token counting added) | partly |
 | `ingestion/embedding/openai_provider.py` | OpenAI SDK with retries off (V1), failures classified (V4), `Retry-After` | W3 | Claude | as above | partly |
 | `ingestion/embedding/models.py`, `provider.py`, `fake.py` | Types and errors, the provider interface, the deterministic fake | W3 | Claude | as above | partly |
+| `ingestion/indexing.py` | `index_version`: embed → upsert → transaction 2 (ACTIVE, SUPERSEDED, current switch) → old points cleaned up; FAILED on error | W4 (S5) | Claude | **decisions** VD2, VD4 and VD5–VD7 (two transactions, FAILED on error, provider setting) chosen from recommendations, 2026-12-21; code and tests by Claude; review gate 2026-12-21: R2 ❌ answer given (found the stuck-`PROCESSING` gap; owner chose to keep it as a known limit until H2); **defended** 2026-12-21: D1 partly (code reading of `_activate`), D2 ❌ answer given (two-store consistency), D3 partly (Celery named; failure modes and controls given) | not yet (answers were given) |
+| `ingestion/embedding/factory.py` | `NEXUS_EMBEDDING_PROVIDER` → OpenAI or fake (VD7) | W4 (S5) | Claude | as above | not yet |
+
+## Vector store (`app/vectorstore/`)
+
+| Module | What it does | Introduced | Implemented by | Owner's role | Can explain |
+|---|---|---|---|---|---|
+| `vectorstore/store.py`, `models.py` | `VectorStore` interface (`query(tenant, …)` builds the filter inside), point and settings types, `VectorStoreUnavailableError` | W4 | Claude | **spec written by the owner** (2026-12-21): inputs, default 5 / max 10, filter inside the search, output fields, empty-result case, test 1; C1, C3–C5 and VD1–VD4 chosen from recommendations; Claude gave C2a/C2b, which results are dropped (C4 a–d) and tests 2–3 (speed rule); lessons VS1–VS3 with Q17–Q22 recorded honestly (Q17 ❌, Q18 mostly, Q19 ✅, Q20 partly, Q21 ❌, Q22 partly); spec text, code and tests by Claude; review gate 2026-12-21: R1 partly (`not_current`, not `version_inactive`), R3 partly (spec test 1 still passes; only the reader test catches it); **defended** 2026-12-21: D1 partly, D2 ❌ answer given, D3 partly | not yet |
+| `vectorstore/qdrant.py` | Qdrant via the alias: upsert, scoped delete, tenant-filtered query; outage mapping; idempotent `ensure_collection` (`is_tenant` index) | W4 | Claude | as above (VD1, VD3) | not yet |
+| `vectorstore/fake.py` | In-memory store with exact cosine and an outage switch | W4 | Claude | as above | not yet |
+| `vectorstore/bootstrap.py` | Setup job (Compose `vector-init`) | W4 | Claude | as above (VD3) | not yet |
+
+## Retrieval (`app/retrieval/`)
+
+| Module | What it does | Introduced | Implemented by | Owner's role | Can explain |
+|---|---|---|---|---|---|
+| `retrieval/search.py` | Validate → tenant-filtered query → Postgres check → drop and count → keep order | W4 | Claude | **spec written by the owner** (2026-12-21): inputs, default 5 / max 10, filter inside the search, output fields, empty-result case, test 1; C1, C3–C5 and VD1–VD4 chosen from recommendations; Claude gave C2a/C2b, which results are dropped (C4 a–d) and tests 2–3 (speed rule); lessons VS1–VS3 with Q17–Q22 recorded honestly (Q17 ❌, Q18 mostly, Q19 ✅, Q20 partly, Q21 ❌, Q22 partly); spec text, code and tests by Claude; review gate 2026-12-21: R1 partly (`not_current`, not `version_inactive`), R3 partly (spec test 1 still passes; only the reader test catches it); **defended** 2026-12-21: D1 partly, D2 ❌ answer given, D3 partly | partly (owner wrote the spec; R1 and R3 partly) |
+| `retrieval/chunks.py` | `PostgresChunkReader`: one SELECT, tenant in the `WHERE` clause, visibility facts | W4 | Claude | as above | not yet |
+| `retrieval/models.py` | `SearchResult`, `ChunkRow`, `ChunkReader`, `SearchError`, `MAX_TOP_K` | W4 | Claude | as above | not yet |
 
 ## Evaluation (`app/evaluation/`)
 
@@ -107,6 +126,6 @@ _Baseline set 2026-11-25 (mentor review): 32 modules, 0 owner-written. Owner con
 | Status | Modules |
 |---|---|
 | Owner can explain (`yes`) | 1 function (`retry_dead_letter`) |
-| `partly` | 0 |
-| `not yet` | 40 modules |
-| Owner-specified or owner-designed | 2 functions; W2 chunker spec *decisions chosen* by the owner from recommendations (not owner-written) |
+| `partly` | 6 rows (H1 upload route and `ingest_upload`; W3 batcher, provider and types; W4 `retrieval/search.py`) |
+| `not yet` | 55 rows |
+| Owner-specified or owner-designed | 2 functions; W4 search spec **written by the owner** (with C2 and C4 answers and tests 2–3 given by Claude); W2 chunker spec *decisions chosen* by the owner from recommendations (not owner-written) |

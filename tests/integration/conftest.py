@@ -26,6 +26,7 @@ from app.core.config import Environment, Settings
 from app.db.base import Base
 from app.db.session import create_engine, create_sessionmaker
 from app.storage.s3 import create_s3_client, ensure_bucket
+from app.vectorstore.qdrant import create_client, ensure_collection
 from tests.integration.factories import make_tenant
 
 if TYPE_CHECKING:
@@ -118,3 +119,22 @@ async def tenant_id(session_factory: async_sessionmaker[AsyncSession]) -> AsyncI
         tenant = await make_tenant(session)
         await session.commit()
         yield tenant.id
+
+
+@pytest.fixture
+async def vector_settings(db_settings: Settings) -> AsyncIterator[Settings]:
+    """Settings with a Qdrant collection and alias of this test's own (W4).
+
+    A random prefix keeps tests away from a developer's ``chunks`` data and
+    from each other; the collection and alias are removed afterwards.
+    """
+    settings = db_settings.model_copy(
+        update={"qdrant_collection_prefix": f"t_{uuid.uuid4().hex[:10]}"}
+    )
+    client = create_client(settings)
+    await ensure_collection(client, settings.vector_store)
+    try:
+        yield settings
+    finally:
+        await client.delete_collection(settings.vector_store.collection)  # drops its alias too
+        await client.close()

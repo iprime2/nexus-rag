@@ -35,6 +35,7 @@ from app.db.migrations import expected_head
 from app.db.session import create_engine, create_sessionmaker
 from app.ingestion.extraction.isolated import ExtractionLimits, IsolatedExtractor
 from app.storage.s3 import create_s3_client
+from app.vectorstore.qdrant import QdrantVectorStore, create_client
 
 
 @asynccontextmanager
@@ -48,6 +49,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     await app.state.http.aclose()
     await app.state.redis.aclose()
     await app.state.engine.dispose()
+    await app.state.qdrant.close()
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -81,6 +83,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.redis = create_redis_client(settings)
     app.state.http = httpx.AsyncClient(timeout=settings.readiness_timeout_seconds)
     app.state.s3 = create_s3_client(settings)
+    # Search and indexing go through the alias (W4); the embedding provider is
+    # created on the first upload (routes/documents.py, decision VD7).
+    app.state.qdrant = create_client(settings)
+    app.state.vector_store = QdrantVectorStore(app.state.qdrant, settings.vector_store)
+    app.state.embedding_provider = None
     # Parses uploads in killable child processes (H1, decision U6). Creating it
     # starts nothing; the first upload starts the fork server.
     app.state.extractor = IsolatedExtractor(
@@ -99,6 +106,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 app.state.http,
                 str(settings.qdrant_url),
                 settings.qdrant_api_key.get_secret_value() if settings.qdrant_api_key else None,
+                settings.vector_store.alias,
             ),
         ),
         ReadinessCheck("object_storage", s3_probe(app.state.s3, settings.s3_bucket)),

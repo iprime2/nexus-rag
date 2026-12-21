@@ -5,17 +5,23 @@
     uv run python -m app.cli revoke-api-key <key-id>
     uv run python -m app.cli extract path/to/file.pdf
     uv run python -m app.cli ingest path/to/file.pdf --tenant acme
+    uv run python -m app.cli search "how often are rivets inspected?" --top-k 5
     uv run python -m app.cli check-golden-set [eval/golden_set.jsonl]
 
 In Docker Compose: ``docker compose exec api python -m app.cli …``.
 
 Tenant creation is an operator action, not a public API endpoint (see
 docs/api-specification.md §2).
+
+``search`` asks for an API key (hidden prompt, or one line on stdin) and takes
+the tenant from it, exactly like the API: never from a slug or an argument
+(W4 spec invariant 2). A key on the command line would end up in shell history.
 """
 
 import argparse
 import asyncio
 import csv
+import getpass
 import sys
 import uuid
 from collections import Counter
@@ -23,15 +29,28 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth.service import create_tenant, get_tenant_by_slug, issue_api_key, revoke_api_key
+from app.auth.service import (
+    create_tenant,
+    get_tenant_by_slug,
+    issue_api_key,
+    lookup_api_key,
+    revoke_api_key,
+)
 from app.core.config import Settings, get_settings
 from app.db.session import create_engine, create_sessionmaker
 from app.evaluation.golden_set import validate_golden_set
 from app.ingestion.chunking import TiktokenCounter
+from app.ingestion.embedding import EmbeddingError, ProviderError
+from app.ingestion.embedding.factory import create_embedding_provider
 from app.ingestion.extraction import MIME_TYPES_BY_SUFFIX, ExtractionError, extract_document
+from app.ingestion.indexing import IndexingError, IndexResult, index_version
 from app.ingestion.ingest import IngestResult, ingest_file
+from app.retrieval import SearchError, search
+from app.retrieval.chunks import PostgresChunkReader
 from app.storage.s3 import create_s3_client
+from app.vectorstore.qdrant import QdrantVectorStore, create_client
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -59,6 +78,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     ingest.add_argument("path", type=Path)
     ingest.add_argument("--tenant", required=True, help="tenant slug")
+
+    find = commands.add_parser(
+        "search", help="vector search as an API key's tenant (the key is asked for, not passed)"
+    )
+    find.add_argument("question")
+    find.add_argument("--top-k", type=int, default=5, help="results wanted, 1-10")
 
     golden = commands.add_parser(
         "check-golden-set", help="validate the evaluation question set and print a summary"
@@ -106,7 +131,57 @@ def run_check_golden_set(path: Path, manifest: Path) -> int:
     return 1 if errors else 0
 
 
-def print_ingest_summary(result: IngestResult) -> None:
+def read_api_key() -> str:
+    """Hidden prompt on a terminal; one line from stdin when piped (scripts, tests)."""
+    if sys.stdin.isatty():
+        return getpass.getpass("API key: ").strip()
+    return sys.stdin.readline().strip()
+
+
+async def run_search(session: AsyncSession, settings: Settings, question: str, top_k: int) -> int:
+    found = await lookup_api_key(session, read_api_key())
+    if found is None or not found.tenant_active:
+        print("error: invalid, revoked or inactive API key", file=sys.stderr)
+        return 1
+    try:
+        provider = create_embedding_provider(settings)
+        # One request, no retries: a CLI user can simply run it again.
+        ((_, vector),) = await provider.embed([question])
+    except EmbeddingError as error:
+        print(f"error: {error.code}: {error.message}", file=sys.stderr)
+        return 1
+    except ProviderError as error:
+        print(f"error: EMBEDDING_FAILED: {error}", file=sys.stderr)
+        return 1
+
+    qdrant = create_client(settings)
+    try:
+        results = await search(
+            QdrantVectorStore(qdrant, settings.vector_store),
+            PostgresChunkReader(session),
+            found.context,
+            vector,
+            top_k=top_k,
+            dimensions=settings.embedding_dimensions,
+        )
+    except SearchError as error:
+        print(f"error: {error.code}: {error.message}", file=sys.stderr)
+        return 1
+    finally:
+        await qdrant.close()
+
+    print(f"tenant: {found.context.tenant_slug} · {len(results)} result(s)")
+    for rank, hit in enumerate(results, start=1):
+        pages = f"p. {hit.page_start}" + (
+            f"-{hit.page_end}" if hit.page_end != hit.page_start else ""
+        )
+        snippet = " ".join(hit.content.split())[:160]
+        print(f"{rank}. {hit.score:.3f}  {hit.title or '(untitled)'}, {pages}  [{hit.chunk_id}]")
+        print(f"   {snippet}")
+    return 0
+
+
+def print_ingest_summary(result: IngestResult, indexed: IndexResult) -> None:
     tokens = [chunk.token_count for chunk in result.chunks]
     print(f"document id: {result.document_id}")
     print(f"version id:  {result.version_id}")
@@ -116,6 +191,9 @@ def print_ingest_summary(result: IngestResult) -> None:
     if tokens:
         average = sum(tokens) / len(tokens)
         print(f"tokens:      min {min(tokens)}, avg {average:.0f}, max {max(tokens)}")
+    print(f"indexed:     {indexed.points} vectors, version ACTIVE (searchable)")
+    if indexed.superseded_version_id is not None:
+        print(f"superseded:  {indexed.superseded_version_id}")
 
 
 async def run(args: argparse.Namespace, settings: Settings) -> int:
@@ -162,6 +240,8 @@ async def run(args: argparse.Namespace, settings: Settings) -> int:
                     print(f"error: no tenant {args.tenant!r}", file=sys.stderr)
                     return 1
                 try:
+                    # Before anything is written: a missing key stops here (VD7).
+                    provider = create_embedding_provider(settings)
                     result = await ingest_file(
                         session,
                         create_s3_client(settings),
@@ -170,11 +250,35 @@ async def run(args: argparse.Namespace, settings: Settings) -> int:
                         path=args.path,
                         counter=TiktokenCounter(settings.tokenizer_encoding),
                     )
-                except ExtractionError as error:
+                except (EmbeddingError, ExtractionError) as error:
                     print(f"error: {error.code}: {error.message}", file=sys.stderr)
                     return 1
-                await session.commit()  # one transaction: registration + chunks
-                print_ingest_summary(result)
+                await session.commit()  # transaction 1: registration + chunks
+                qdrant = create_client(settings)
+                try:
+                    indexed = await index_version(  # transaction 2 inside (VD5)
+                        session,
+                        QdrantVectorStore(qdrant, settings.vector_store),
+                        provider,
+                        settings,
+                        tenant_id=found.id,
+                        document_id=result.document_id,
+                        version_id=result.version_id,
+                        chunks=result.chunks,
+                    )
+                except IndexingError as error:
+                    print(f"error: {error.code}: {error.message}", file=sys.stderr)
+                    if error.retryable:
+                        print(
+                            "The file is stored; run the same command again later.", file=sys.stderr
+                        )
+                    return 1
+                finally:
+                    await qdrant.close()
+                print_ingest_summary(result, indexed)
+
+            elif args.command == "search":
+                return await run_search(session, settings, args.question, args.top_k)
         return 0
     finally:
         await engine.dispose()

@@ -4,6 +4,7 @@
                               └ no  → new document + version
     → extract → chunk → upload the original to object storage (new files only)
     → save chunks, in the caller's transaction
+    then the caller commits and calls ``index_version`` (W4, app/ingestion/indexing.py)
 
 Production order differs (docs/ingestion-workflow.md §1): the API uploads and
 registers first, then a Celery worker extracts and chunks (H1/H2). Here every
@@ -148,7 +149,7 @@ async def ingest_file(
             mime_type=mime_type,
             original_filename=path.name,
             storage_key=key,
-            # PROCESSING until W4 has indexed its vectors; then ACTIVE (searchable).
+            # PROCESSING until index_version (W4) has written its vectors; then ACTIVE.
             status=VersionStatus.PROCESSING.value,
         )
         session.add(version)
@@ -190,6 +191,7 @@ class UploadResult:
     outcome: Literal["created", "duplicate"]
     document_id: uuid.UUID
     version_id: uuid.UUID
+    chunks: tuple[Chunk, ...] = ()  # "created" only: what the caller indexes next (W4)
 
 
 def _violated_constraint(error: IntegrityError) -> str | None:
@@ -264,7 +266,7 @@ async def ingest_upload(
         mime_type=upload.mime_type,
         original_filename=upload.filename,
         storage_key=key,
-        status=VersionStatus.PROCESSING.value,  # ACTIVE once W4 has indexed its vectors
+        status=VersionStatus.PROCESSING.value,  # ACTIVE once index_version has run (W4)
         page_count=document_text.page_count,
         pipeline_version=pipeline_version(settings),
     )
@@ -304,4 +306,4 @@ async def ingest_upload(
         pages=document_text.page_count,
         chunks=len(chunks),
     )
-    return UploadResult("created", document_id, version_id)
+    return UploadResult("created", document_id, version_id, tuple(chunks))

@@ -5,13 +5,20 @@ import time
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
 from botocore.exceptions import ClientError
 from httpx import ASGITransport, AsyncClient
 from pydantic import ValidationError
 
 from app.core.config import Environment, Settings
-from app.core.readiness import ReadinessCheck, run_checks, s3_probe
+from app.core.readiness import (
+    DependencyNotReadyError,
+    ReadinessCheck,
+    qdrant_probe,
+    run_checks,
+    s3_probe,
+)
 from app.main import create_app
 from app.storage.s3 import ensure_bucket
 
@@ -167,3 +174,28 @@ def test_empty_values_in_dotenv_mean_not_set(tmp_path: Path) -> None:
 
     assert settings.redis_password is None
     assert settings.qdrant_api_key is None
+
+
+def qdrant_answering(aliases: list[str], ready_status: int = 200) -> httpx.AsyncClient:
+    def answer(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/readyz":
+            return httpx.Response(ready_status)
+        body = {"result": {"aliases": [{"alias_name": a, "collection_name": "c"} for a in aliases]}}
+        return httpx.Response(200, json=body)
+
+    return httpx.AsyncClient(transport=httpx.MockTransport(answer))
+
+
+async def test_qdrant_probe_passes_when_the_alias_exists() -> None:
+    await qdrant_probe(qdrant_answering(["chunks"]), "http://q:6333", None, "chunks")()
+
+
+async def test_qdrant_probe_fails_when_the_setup_job_has_not_run() -> None:
+    # W4 (VD3): Qdrant is up but the search alias is missing.
+    with pytest.raises(DependencyNotReadyError, match="alias"):
+        await qdrant_probe(qdrant_answering(["other"]), "http://q:6333", None, "chunks")()
+
+
+async def test_qdrant_probe_fails_when_qdrant_is_not_ready() -> None:
+    with pytest.raises(DependencyNotReadyError, match="readyz"):
+        await qdrant_probe(qdrant_answering(["chunks"], 503), "http://q:6333", None, "chunks")()
