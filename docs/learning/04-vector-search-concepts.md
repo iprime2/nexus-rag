@@ -140,6 +140,33 @@ flowchart TD
 
 **Follow-up decision (R2), 2026-12-21:** the owner chose **option A**: keep the stuck-`PROCESSING` case as a documented known limit with an operator fix (spec §8), because no inline fix can mark the version `FAILED` while Postgres itself is down, and H2's sweeper replaces inline indexing two steps later. Rejected: B (best-effort `_mark_failed` on any error: rarely helps during a real outage) and C (treat old `PROCESSING` versions as stale: changes H1's duplicate rule, overlaps with H2).
 
+## Defend the PR (PR #40, 2026-12-21)
+| # | Question | Owner's answer | Result |
+|---|---|---|---|
+| D1 | Code reading: `_activate` when the CLI re-indexes V1, already ACTIVE and current | `_activate` returns the previous version ID; it compares `previous` with the incoming `version_id` | **Partly.** Right that it returns the previous ID (here V1 itself). Missing the consequences: `previous == version_id`, so **no version is SUPERSEDED**, `superseded` is `None` and **no points are deleted**. V1 stays ACTIVE and current with freshly overwritten points |
+| D2 | "Qdrant and Postgres share no transaction: how do you keep them consistent?" | Asked for the answer | ❌ **answer given** (below) |
+| D3 | "Uploads wait for embedding: what breaks at 1,000 at once, and your plan?" | Batching, plus background jobs with Celery | **Partly.** Background jobs are the core of the plan. Missing: what breaks (held workers, HTTP timeouts, the provider's tokens-per-minute limit) and the controls around the queue (below) |
+
+### D2 answer: consistency without a shared transaction
+**Definition.** Postgres is the **single source of truth**; Qdrant is a **derived index** that may briefly lag or hold extra points. Consistency comes from four rules, with no distributed transaction (two-phase commit):
+1. **Write order:** chunks commit in Postgres first; points are written next; the version becomes ACTIVE (searchable) only after its points exist.
+2. **Idempotent writes:** point ID = chunk ID = `uuid5(version_id:chunk_index)`, so any retry overwrites instead of adding.
+3. **Check on every read:** each Qdrant hit is checked in Postgres (this tenant, current version, ACTIVE); anything else is dropped. Extra or stale points are therefore harmless.
+4. **Cleanup is best effort:** deleting old points may fail without harm (rule 3 hides them); a failed version is marked FAILED and rebuilt by uploading again.
+
+**In simple words:** Qdrant is a library's card index, built for finding books fast. Postgres is the register of which books are really on the shelf. The card index may still hold a card for a book that was removed, but the librarian checks the register before handing anything out, so no one ever gets a removed book. Writing a card again with the same number replaces the old card instead of adding a second one.
+
+**Interview one-liner:** "Postgres is the authority, Qdrant is a rebuildable index: writes are ordered and idempotent, and every read is verified against Postgres, so the two may disagree for a moment but users never see the difference."
+
+### D3 answer: 1,000 uploads while uploads wait for embedding
+| What breaks | Why |
+|---|---|
+| The API stops answering | each upload holds an API worker for seconds to minutes; searches and health checks queue behind them |
+| Clients time out and retry | a load balancer cuts requests at ~60 s; the server keeps working, the client retries (deduplicated by checksum, but the stuck-`PROCESSING` gap from R2 grows) |
+| 429 storms from the provider | ~7.5 M tokens at, say, 1 M tokens/minute need ≥ 7.5 minutes whatever we do; 1,000 requests retrying on their own make it worse (thundering herd) |
+
+**Plan (H2, `ingestion-workflow.md` §6):** the upload stores the file and answers **202** with a job ID at once → **Celery workers** pull jobs at a fixed concurrency → a **shared Redis token bucket** (tokens and requests per minute) plus a shared cooldown after a 429 → **admission control** (per-tenant cap on jobs in flight → 429 with `Retry-After`) → a **sweeper** retries stuck or `RETRY_PENDING` jobs (closes the R2 gap). Batching (W3) still helps by cutting requests, but not total tokens: the provider limit is the expected bottleneck, to be measured in Phase 7, not claimed.
+
 ## Check-question results (honest record)
 | Q | Topic | Result |
 |---|---|---|
