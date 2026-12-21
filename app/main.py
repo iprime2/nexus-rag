@@ -84,7 +84,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.http = httpx.AsyncClient(timeout=settings.readiness_timeout_seconds)
     app.state.s3 = create_s3_client(settings)
     # Search and indexing go through the alias (W4); the embedding provider is
-    # created on the first upload (routes/documents.py, decision E3).
+    # created on the first upload (routes/documents.py, decision VD7).
     app.state.qdrant = create_client(settings)
     app.state.vector_store = QdrantVectorStore(app.state.qdrant, settings.vector_store)
     app.state.embedding_provider = None

@@ -9,7 +9,7 @@ Upload flow, cheapest check first:
 3. ``ingest_upload``: duplicate → 200; otherwise parse in a killable child
    process (unreadable → 422, nothing stored), chunk, store, register, commit.
 4. ``index_version`` (W4 S5): embed, write the vectors, make the version
-   ACTIVE → 201. On failure the version is FAILED (E2) and the answer is 503
+   ACTIVE → 201. On failure the version is FAILED (VD6) and the answer is 503
    when uploading again later can work, 500 when it needs a fix.
 
 The tenant always comes from the API key (``CurrentTenant``), never from
@@ -53,7 +53,7 @@ async def _token_counter(request: Request, settings: Settings) -> TokenCounter:
 
 
 def _embedding_provider(request: Request, settings: Settings) -> EmbeddingProvider:
-    """Created on first use (E3). A missing key fails here, before anything is
+    """Created on first use (VD7). A missing key fails here, before anything is
     stored; production can't get this far without one (settings validation)."""
     provider: EmbeddingProvider | None = getattr(request.app.state, "embedding_provider", None)
     if provider is None:
@@ -139,7 +139,7 @@ async def upload_document(
         raise ApiError(400, "UPLOAD_ABORTED", "The client closed the connection.") from None
 
     if result.outcome == "created":
-        # After the commit above: no transaction is open while embedding (E1).
+        # After the commit above: no transaction is open while embedding (VD5).
         try:
             await index_version(
                 session,

@@ -134,7 +134,7 @@ class Settings(BaseSettings):
     embedding_backoff_cap_seconds: float = Field(default=16.0, gt=0)
     embedding_request_timeout_seconds: float = Field(default=30.0, gt=0)
     openai_api_key: SecretStr | None = None  # only needed for real embedding calls
-    # E3 (W4): "fake" gives deterministic vectors with no network or key, for
+    # VD7 (W4): "fake" gives deterministic vectors with no network or key, for
     # local stacks and CI. Production refuses it (see the validator below).
     embedding_provider: Literal["openai", "fake"] = "openai"
 
@@ -204,7 +204,7 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _production_embeds_for_real(self) -> Self:
-        # E3: fake vectors would make search silently useless, and a missing key
+        # VD7: fake vectors would make search silently useless, and a missing key
         # would only show up at the first upload. Both stop production at startup.
         if self.environment is not Environment.PRODUCTION:
             return self

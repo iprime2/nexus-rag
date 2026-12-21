@@ -1,4 +1,4 @@
-"""E3: ``create_embedding_provider`` picks the provider from the settings."""
+"""VD7: ``create_embedding_provider`` picks the provider from the settings."""
 
 import pytest
 from pydantic import SecretStr

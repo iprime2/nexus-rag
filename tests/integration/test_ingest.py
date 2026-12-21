@@ -146,7 +146,7 @@ async def test_cli_ingest_prints_a_summary(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """The CLI wires the real tokenizer, S3 and Qdrant; asyncio.run needs its own thread."""
-    # This test's own Qdrant collection, and fake vectors (E3): no API key in CI.
+    # This test's own Qdrant collection, and fake vectors (VD7): no API key in CI.
     cli_settings = settings.model_copy(
         update={
             "qdrant_collection_prefix": vector_settings.qdrant_collection_prefix,

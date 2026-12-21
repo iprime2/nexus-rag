@@ -181,7 +181,7 @@ def test_env_example_is_valid_and_complete() -> None:
     assert documented == set(type(settings).model_fields)
 
 
-# E3 (owner, 2026-12-21): the provider is chosen by a setting; production
+# VD7 (owner, 2026-12-21): the provider is chosen by a setting; production
 # refuses the fake and refuses to start without the real provider's key.
 
 

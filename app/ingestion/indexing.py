@@ -2,7 +2,7 @@
 
 Owner decisions (docs/learning/04-vector-search-concepts.md): VD2 (indexing
 runs right after chunking), VD4 (old points deleted after the switch, best
-effort), E1 (two transactions), E2 (a failure marks the version FAILED).
+effort), VD5 (two transactions), VD6 (a failure marks the version FAILED).
 
     transaction 1 (caller)   chunks saved, version PROCESSING → commit
     no transaction held      embed (W3 batcher) → upsert points
@@ -10,7 +10,7 @@ effort), E1 (two transactions), E2 (a failure marks the version FAILED).
                              SUPERSEDED, documents.current_version_id switched
     after the commit         delete the previous version's points (best effort)
 
-Why no transaction while embedding (E1): it can take tens of seconds with
+Why no transaction while embedding (VD5): it can take tens of seconds with
 retries. Holding a pooled connection that long starves other requests
 (finding F1), and an open INSERT holds the duplicate-check index lock.
 
@@ -83,7 +83,8 @@ async def index_version(
     point IDs are chunk IDs, so the upsert overwrites (VS3).
     """
     if session.in_transaction():
-        raise RuntimeError("commit the chunks before indexing (E1: no transaction while embedding)")
+        # VD5: embedding can take tens of seconds; never hold a connection meanwhile.
+        raise RuntimeError("commit the chunks before indexing")
 
     try:
         vectors = await embed_chunks(chunks, provider, settings.embedding)
@@ -195,7 +196,7 @@ async def _mark_failed(
     version_id: uuid.UUID,
     code: str,
 ) -> None:
-    """E2: FAILED frees the checksum, so uploading the file again is the retry.
+    """VD6: FAILED frees the checksum, so uploading the file again is the retry.
 
     A version that is already ACTIVE (a re-index) keeps serving: its status and
     its points are left alone.

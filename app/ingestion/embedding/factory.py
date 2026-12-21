@@ -1,4 +1,4 @@
-"""Pick the embedding provider from the settings (W4 decision E3)."""
+"""Pick the embedding provider from the settings (W4 decision VD7)."""
 
 from typing import TYPE_CHECKING
 

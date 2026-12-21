@@ -146,7 +146,7 @@ async def test_vector_store_down_is_503_and_uploading_again_retries(
     assert failed.json()["code"] == "VECTOR_STORE_UNAVAILABLE"
     assert "upload it again" in failed.json()["detail"]
 
-    # E2: the failed version is FAILED, so the same file is not a "duplicate".
+    # VD6: the failed version is FAILED, so the same file is not a "duplicate".
     store.unavailable = False
     retried = await client.post("/v1/documents", content=multipart(BODY), headers=headers(key))
     assert retried.status_code == 201

@@ -16,14 +16,14 @@ Design: [ADR-0003](../adr/0003-qdrant-for-vectors-postgres-for-text.md) (Qdrant 
 | VD3 | Collection, tenant index and alias setup | An idempotent setup command, run like a migration; readiness fails if the alias is missing | Explicit and repeatable | Create on first write: races, and a typo silently creates an empty collection |
 | VD4 | Old version's points | Search always drops non-current versions, **and** V1's points are deleted right after the switch (failure logged, left for a later cleanup) | Correct search either way, and no build-up of dead points | Only drop at search time, clean up in a later job |
 
-### Build decisions E1–E3 (S5, 2026-12-21: the owner took all recommendations)
-Asked during the build of S5 (indexing inside ingest), because there is no job system until H2.
+### Build decisions VD5–VD7 (S5, 2026-12-21: the owner took all recommendations)
+Asked during the build of S5 (indexing inside ingest), because there is no job system until H2. In chat they were labelled E1–E3; renamed VD5–VD7 in the docs because E1–E3 already names the W3 lessons.
 
 | # | Decision | Chosen | Why | Rejected alternative |
 |---|---|---|---|---|
-| E1 | Transaction shape | **Two transactions**: chunks commit as `PROCESSING` → embed and upsert with no transaction open → a short completion transaction (`ACTIVE`, old version `SUPERSEDED`, `current_version_id` switched) | Embedding can take tens of seconds; holding a pooled connection that long repeats finding F1, and an open INSERT holds the duplicate-check lock | One transaction around everything: simpler, but blocks the pool and racing uploads |
-| E2 | What a failure leaves | Version **`FAILED`**, its points deleted best effort, 503 when a later retry can work (500 when it needs a fix). `FAILED` is not "already uploaded", so **uploading again is the retry**. A re-index of an `ACTIVE` version that fails leaves it `ACTIVE` | Nothing stuck half-done; the user has a retry path | Leave it `PROCESSING`: a re-upload answers "duplicate", so a separate reindex command is needed |
-| E3 | Embedding provider choice | Setting `NEXUS_EMBEDDING_PROVIDER=openai\|fake`, default `openai`; production refuses `fake` and refuses to start without the key | A missing key must be loud, never quietly useless vectors | Infer from the key: a missing key in production would silently switch to fake vectors |
+| VD5 | Transaction shape | **Two transactions**: chunks commit as `PROCESSING` → embed and upsert with no transaction open → a short completion transaction (`ACTIVE`, old version `SUPERSEDED`, `current_version_id` switched) | Embedding can take tens of seconds; holding a pooled connection that long repeats finding F1, and an open INSERT holds the duplicate-check lock | One transaction around everything: simpler, but blocks the pool and racing uploads |
+| VD6 | What a failure leaves | Version **`FAILED`**, its points deleted best effort, 503 when a later retry can work (500 when it needs a fix). `FAILED` is not "already uploaded", so **uploading again is the retry**. A re-index of an `ACTIVE` version that fails leaves it `ACTIVE` | Nothing stuck half-done; the user has a retry path | Leave it `PROCESSING`: a re-upload answers "duplicate", so a separate reindex command is needed |
+| VD7 | Embedding provider choice | Setting `NEXUS_EMBEDDING_PROVIDER=openai\|fake`, default `openai`; production refuses `fake` and refuses to start without the key | A missing key must be loud, never quietly useless vectors | Infer from the key: a missing key in production would silently switch to fake vectors |
 
 ## VS1: why a vector database, and what it stores
 **Exact search** compares the question with every chunk: 1,000,000 chunks × 1,536 numbers ≈ 1.5 billion multiply-adds per question. Work grows in step with the corpus.
@@ -65,6 +65,71 @@ Postgres and Qdrant can't share one transaction. Rule: **Postgres is the authori
 | Qdrant down during search | Return `[]` | Looks like "no relevant information": the outage is hidden | Raise → 503, log, readiness fails; indexing fails with a retryable error |
 
 Pattern: idempotent write + one authority + a check on every read.
+
+## How the code works (built 2026-12-21, PR #40)
+
+### Indexing: a version becomes searchable (S5)
+```mermaid
+flowchart TD
+    A[ingest: extract, chunk, save chunks, version PROCESSING] --> B[transaction 1: commit]
+    B --> C{transaction still open?}
+    C -- yes --> X[RuntimeError: commit first, VD5]
+    C -- no --> D[embed_chunks: W3 batcher, no connection held]
+    D -- EmbeddingError --> F[version FAILED, points deleted best effort, VD6]
+    D --> E[upsert one point per chunk, id = chunk id]
+    E -- Qdrant down --> F
+    E --> G[transaction 2: lock document, then version]
+    G -- document deleted or version FAILED --> F
+    G --> H[version ACTIVE, old version SUPERSEDED, current_version_id switched]
+    H --> I[delete old version's points: failure only logged, VD4]
+    F --> J[IndexingError: 503 if retryable, else 500]
+```
+
+### Search: a question vector becomes this tenant's chunks (S4)
+```mermaid
+flowchart TD
+    Q[search: tenant from the API key, vector, top_k] --> V{1 <= top_k <= 10 and right length?}
+    V -- no --> R[INVALID_TOP_K 422 / ValueError]
+    V -- yes --> S[store.query: tenant filter built inside, limit top_k]
+    S -- Qdrant down --> U[VECTOR_STORE_UNAVAILABLE 503, never an empty list]
+    S -- no hits --> N[return an empty list, Postgres not asked]
+    S --> P[one SELECT: rows for these IDs AND this tenant]
+    P --> L[keep score order; drop not_found, document_inactive, not_current, version_inactive]
+    L --> O[log search.dropped counts; return results, no refill]
+```
+
+| File | Role |
+|---|---|
+| `app/vectorstore/models.py`, `store.py` | `VectorPoint`, `ScoredPoint`, settings, `VectorStoreUnavailableError`; the `VectorStore` interface. `query(tenant, vector, limit)` has no filter argument: the tenant filter can only be built inside |
+| `app/vectorstore/qdrant.py` | Qdrant through the alias: upsert (`wait=True`), scoped delete, filtered query; maps outages (5xx, 404, 408, 429, timeouts) to `VectorStoreUnavailableError`, re-raises other 4xx (bugs). `ensure_collection`: idempotent setup with the `is_tenant` payload index (VD3) |
+| `app/vectorstore/fake.py` | In-memory store with exact cosine and an `unavailable` switch, for unit tests |
+| `app/vectorstore/bootstrap.py` | `python -m app.vectorstore.bootstrap`: the setup job (Compose service `vector-init`) |
+| `app/core/readiness.py` | Qdrant is "ready" only if the alias exists |
+| `app/retrieval/search.py` | The owner's spec: validate, query, Postgres check, drop and count, keep order |
+| `app/retrieval/chunks.py` | `PostgresChunkReader`: one SELECT with the tenant in the WHERE clause, returns visibility facts |
+| `app/ingestion/indexing.py` | `index_version`: embed → upsert → activate → clean up, or mark FAILED (VD5, VD6) |
+| `app/ingestion/embedding/factory.py`, `core/config.py` | `NEXUS_EMBEDDING_PROVIDER`; production refuses `fake` and needs the key (VD7) |
+| `app/api/routes/documents.py`, `app/cli.py` | Upload and `ingest` call `index_version` after their commit; `search` CLI takes the tenant from an API key typed at a hidden prompt |
+
+**Why the two stores can disagree safely:** Postgres is the only authority. Qdrant may hold points of a FAILED, SUPERSEDED or half-written version, but search re-checks every hit against Postgres (tenant, current version, ACTIVE), so those points are never returned. Point IDs are chunk IDs, so any retry overwrites instead of adding.
+
+**New dependency:** `qdrant-client` 1.20.1 (VD1), with `grpcio`, `protobuf`, `numpy`, `portalocker` and `h2`.
+
+### What breaks if it's done wrong (and the test that proves it isn't)
+| Mistake | Effect | Test |
+|---|---|---|
+| Filter after the search, or filter missing | tenant B sees A's chunks, or gets fewer than top_k | `test_query_returns_only_the_tenants_points_best_first`, `test_tenant_b_never_gets_tenant_a_points`, spec test 1 (unit and real Qdrant); planted bug caught |
+| Outage swallowed as `[]` | "no answer found" while Qdrant is down; nobody is alerted | spec test 3 (unit and real Qdrant); planted bug caught |
+| Postgres check skipped | old, deleted or failed versions show up in answers | spec tests 2 and 5, drop-reason tests; planted bug caught (5 failures) |
+| Tenant missing from the Postgres query | a guessed chunk ID would read another tenant's row | `test_reader_never_returns_another_tenants_row` |
+| Random point IDs | every retry adds duplicate points (160 instead of 100, Q21) | `test_writing_a_point_again_overwrites_it`, `test_retry_overwrites_and_delete_version_is_scoped`, `test_indexing_twice_writes_the_same_points` |
+| Embedding inside an open transaction | connection pool starved, racing uploads blocked (VD5) | `test_index_version_refuses_an_open_transaction`; planted bug caught |
+| Failure marks a live version FAILED | a working document disappears from search | `test_a_failed_reindex_keeps_an_active_version_searchable`; planted bug caught |
+| Old version never SUPERSEDED | two versions look live | `test_a_new_version_supersedes_the_old_one_and_removes_its_points`; planted bug caught |
+| Cleanup failure aborts the switch | a good new version stays unsearchable | `test_old_points_left_by_a_failed_cleanup_are_never_returned`; planted bug caught |
+| Bad key reported as "try later" | clients retry forever on a config error | `test_an_embedding_failure_marks_failed_and_writes_no_points`; planted bug caught |
+| Deleted document activated | a deleted document comes back | `test_a_deleted_document_is_not_activated`; planted bug caught |
+| Fake vectors in production | search silently useless | `test_the_fake_embedding_provider_is_refused_in_production` |
 
 ## Check-question results (honest record)
 | Q | Topic | Result |

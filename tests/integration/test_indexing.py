@@ -1,8 +1,8 @@
 """W4 S5: ingest → embed → index → version ACTIVE, against real Postgres.
 
-Owner decisions E1-E3 (2026-12-21): two transactions with no connection held
-while embedding (E1), a failed version is marked FAILED so re-uploading is the
-retry (E2), and the provider is chosen by a setting (E3). The vector store is
+Owner decisions VD5-VD7 (2026-12-21): two transactions with no connection held
+while embedding (VD5), a failed version is marked FAILED so re-uploading is the
+retry (VD6), and the provider is chosen by a setting (VD7). The vector store is
 the in-memory fake here, except in the last test, which uses real Qdrant.
 """
 
@@ -150,7 +150,7 @@ async def test_index_version_refuses_an_open_transaction(
     index_settings: Settings,
     tenant_id: uuid.UUID,
 ) -> None:
-    # E1: embedding can take tens of seconds; a connection must not be held.
+    # VD5: embedding can take tens of seconds; a connection must not be held.
     async with session_factory() as session:
         await session.execute(select(1))  # opens a transaction
         with pytest.raises(RuntimeError, match="commit"):
@@ -166,7 +166,7 @@ async def test_index_version_refuses_an_open_transaction(
             )
 
 
-# ---------------------------------------------------------------- failures (E2)
+# ---------------------------------------------------------------- failures (VD6)
 
 
 async def test_vector_store_down_marks_the_version_failed_and_reupload_retries(

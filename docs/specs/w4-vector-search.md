@@ -2,7 +2,7 @@
 
 - **Status:** Approved by the owner (2026-12-21)
 - **Authorship:** the **owner** specified the inputs, the default and maximum result count, the filter inside the search, the output fields, the empty-result edge case and test 1; the owner **chose** C1, C3, C4 and C5 and decisions VD1–VD4 from Claude's recommendations. Claude gave the answers to C2a/C2b (score, order), which results the Postgres check drops (C4 a–d) and tests 2–3 after two hint rounds (speed rule). Claude wrote the text. See [ownership.md](../learning/ownership.md).
-- **Code (planned):** `app/retrieval/` · **Tests:** `tests/unit/retrieval/`, `tests/integration/test_vector_search.py`
+- **Code:** `app/retrieval/` (search), `app/vectorstore/` (Qdrant), `app/ingestion/indexing.py` (S5) · **Tests:** `tests/unit/retrieval/`, `tests/unit/vectorstore/`, `tests/integration/test_search.py`, `tests/integration/test_qdrant_store.py`, `tests/integration/test_indexing.py`
 - **Lessons:** [04-vector-search-concepts.md](../learning/04-vector-search-concepts.md) (VS1–VS3, Q17–Q22)
 
 ## 1. Purpose
@@ -78,6 +78,6 @@ Tests 1–3 run against **real Qdrant and Postgres** as integration tests too (t
 - No refill after drops; drops should be rare (old versions are deleted after a switch, VD4).
 - Dense search only: keyword search and fusion come in H4.
 - Isolation is per **tenant**; per-user document permissions (ACL) are deferred to Phase 5 (ADR-0013).
-- Indexing runs inline (S5, decisions E1–E3) until H2 moves it to workers: an upload's answer waits for embedding, which with retries can take minutes in the worst case.
+- Indexing runs inline (S5, decisions VD5–VD7) until H2 moves it to workers: an upload's answer waits for embedding, which with retries can take minutes in the worst case.
 - A process killed between the two transactions leaves a version `PROCESSING` forever, and re-uploading it answers "duplicate". H2's sweeper fixes this; until then an operator marks it `FAILED`.
 - If a re-index produces fewer chunks, points with a higher `chunk_index` stay in Qdrant. Search drops them (no Postgres row), but they can take top-k slots. The planned fix is "delete points with `chunk_index >= chunk_count`" (ingestion-workflow §5).

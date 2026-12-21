@@ -5,13 +5,18 @@ fakes; these prove the SQL tenant condition, the visibility facts and the
 Qdrant tenant filter in the real stores.
 """
 
+import asyncio
+import io
+import sys
 import uuid
 from collections.abc import AsyncIterator
+from pathlib import Path
 
 import pytest
 from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.cli import main as cli_main
 from app.core.config import Settings
 from app.core.tenancy import TenantContext
 from app.db.models import Document, DocumentVersion
@@ -216,3 +221,58 @@ async def test_spec_3_qdrant_down_is_an_error_not_an_empty_list(
     await client.close()
 
     assert raised.value.code == "VECTOR_STORE_UNAVAILABLE"
+
+
+# ---------------------------------------------------------------- the search CLI
+
+
+async def test_cli_search_takes_the_tenant_from_the_api_key(
+    settings: Settings,
+    vector_settings: Settings,
+    s3: object,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Ingest for tenant A, then search with A's key and with B's key (spec test 1, end to end)."""
+    cli_settings = settings.model_copy(
+        update={
+            "qdrant_collection_prefix": vector_settings.qdrant_collection_prefix,
+            "embedding_provider": "fake",
+        }
+    )
+    manual = tmp_path / "oil-manual.txt"
+    manual.write_text("Check the engine oil level before every flight.", encoding="utf-8")
+
+    def cli(*args: str, key: str = "") -> int:
+        monkeypatch.setattr(sys, "stdin", io.StringIO(key + "\n"))  # piped: no prompt
+        return cli_main(list(args), cli_settings)
+
+    def issued_key() -> str:
+        out = capsys.readouterr().out
+        return next(line.split()[-1] for line in out.splitlines() if line.startswith("api key:"))
+
+    for slug in ("tenant-a", "tenant-b"):
+        assert await asyncio.to_thread(cli, "create-tenant", "--slug", slug, "--name", slug) == 0
+    assert (
+        await asyncio.to_thread(cli, "create-api-key", "--tenant", "tenant-a", "--name", "t") == 0
+    )
+    key_a = issued_key()
+    assert (
+        await asyncio.to_thread(cli, "create-api-key", "--tenant", "tenant-b", "--name", "t") == 0
+    )
+    key_b = issued_key()
+    assert await asyncio.to_thread(cli, "ingest", str(manual), "--tenant", "tenant-a") == 0
+    capsys.readouterr()
+
+    assert await asyncio.to_thread(cli, "search", "engine oil", key=key_a) == 0
+    out = capsys.readouterr().out
+    assert "tenant: tenant-a · 1 result(s)" in out
+    assert "oil-manual" in out
+
+    assert await asyncio.to_thread(cli, "search", "engine oil", key=key_b) == 0
+    assert "tenant: tenant-b · 0 result(s)" in capsys.readouterr().out  # never A's chunk
+
+    assert await asyncio.to_thread(cli, "search", "engine oil", key="wrong") == 1
+    assert await asyncio.to_thread(cli, "search", "x", "--top-k", "11", key=key_a) == 1
+    assert "INVALID_TOP_K" in capsys.readouterr().err
