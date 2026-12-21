@@ -92,12 +92,27 @@ def redis_probe(client: Redis) -> Probe:
     return probe
 
 
-def qdrant_probe(http: httpx.AsyncClient, base_url: str, api_key: str | None) -> Probe:
+def qdrant_probe(http: httpx.AsyncClient, base_url: str, api_key: str | None, alias: str) -> Probe:
+    """Qdrant is up **and** the search alias exists (W4, VD3).
+
+    Without the alias every search and indexing call would fail, so an
+    instance whose setup job hasn't run is not ready.
+    """
+
     async def probe() -> None:
         headers = {"api-key": api_key} if api_key else {}
-        response = await http.get(f"{base_url.rstrip('/')}/readyz", headers=headers)
+        base = base_url.rstrip("/")
+        response = await http.get(f"{base}/readyz", headers=headers)
         if response.status_code != 200:
             raise DependencyNotReadyError(f"qdrant /readyz returned {response.status_code}")
+        response = await http.get(f"{base}/aliases", headers=headers)
+        if response.status_code != 200:
+            raise DependencyNotReadyError(f"qdrant /aliases returned {response.status_code}")
+        names = {entry.get("alias_name") for entry in response.json()["result"]["aliases"]}
+        if alias not in names:
+            raise DependencyNotReadyError(
+                f"qdrant alias {alias!r} missing: run python -m app.vectorstore.bootstrap"
+            )
 
     return probe
 

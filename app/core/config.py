@@ -81,10 +81,11 @@ class Settings(BaseSettings):
     # Qdrant (vector store).
     qdrant_url: AnyHttpUrl = AnyHttpUrl("http://localhost:6333")
     qdrant_api_key: SecretStr | None = None
-    # W4 (VD3): reads and writes use the alias; it points at the collection
-    # chunks__<embedding_model>__v<version> (ADR-0003). Bump the version to
-    # re-embed into a new collection, then switch the alias.
-    qdrant_collection_alias: str = "chunks"
+    # W4 (VD3): reads and writes use the alias <prefix>; it points at the
+    # collection <prefix>__<embedding_model>__v<version> (ADR-0003). Bump the
+    # version to re-embed into a new collection, then switch the alias. Tests
+    # use their own prefix so they never touch a developer's data.
+    qdrant_collection_prefix: str = Field(default="chunks", pattern=r"^[a-z][a-z0-9_]{0,40}$")
     qdrant_collection_version: int = Field(default=1, ge=1)
     qdrant_timeout_seconds: int = Field(default=5, ge=1, le=60)
 
@@ -165,8 +166,11 @@ class Settings(BaseSettings):
     @property
     def vector_store(self) -> VectorStoreSettings:
         return VectorStoreSettings(
-            alias=self.qdrant_collection_alias,
-            collection=(f"chunks__{self.embedding_model}__v{self.qdrant_collection_version}"),
+            alias=self.qdrant_collection_prefix,
+            collection=(
+                f"{self.qdrant_collection_prefix}__{self.embedding_model}"
+                f"__v{self.qdrant_collection_version}"
+            ),
             dimensions=self.embedding_dimensions,
             timeout_seconds=self.qdrant_timeout_seconds,
         )

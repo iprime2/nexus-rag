@@ -132,6 +132,16 @@ services:
       object-store:
         condition: service_healthy
 
+  # One-off job: create the Qdrant collection, its tenant index and the search
+  # alias if missing (W4, VD3; idempotent). Readiness fails until it has run.
+  vector-init:
+    <<: *app-service
+    command: ["python", "-m", "app.vectorstore.bootstrap"]
+    restart: "no"
+    depends_on:
+      qdrant:
+        condition: service_healthy
+
   api:
     <<: *app-service
     ports:
@@ -140,6 +150,8 @@ services:
       migrate:
         condition: service_completed_successfully
       storage-init:
+        condition: service_completed_successfully
+      vector-init:
         condition: service_completed_successfully
       postgres:
         condition: service_healthy

@@ -99,6 +99,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 app.state.http,
                 str(settings.qdrant_url),
                 settings.qdrant_api_key.get_secret_value() if settings.qdrant_api_key else None,
+                settings.vector_store.alias,
             ),
         ),
         ReadinessCheck("object_storage", s3_probe(app.state.s3, settings.s3_bucket)),

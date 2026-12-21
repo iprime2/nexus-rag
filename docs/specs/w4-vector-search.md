@@ -1,6 +1,6 @@
 # W4 vector search spec (search query and tenant filter)
 
-- **Status:** Draft, waiting for the owner's approval (2026-12-21)
+- **Status:** Approved by the owner (2026-12-21)
 - **Authorship:** the **owner** specified the inputs, the default and maximum result count, the filter inside the search, the output fields, the empty-result edge case and test 1; the owner **chose** C1, C3, C4 and C5 and decisions VD1–VD4 from Claude's recommendations. Claude gave the answers to C2a/C2b (score, order), which results the Postgres check drops (C4 a–d) and tests 2–3 after two hint rounds (speed rule). Claude wrote the text. See [ownership.md](../learning/ownership.md).
 - **Code (planned):** `app/retrieval/` · **Tests:** `tests/unit/retrieval/`, `tests/integration/test_vector_search.py`
 - **Lessons:** [04-vector-search-concepts.md](../learning/04-vector-search-concepts.md) (VS1–VS3, Q17–Q22)
