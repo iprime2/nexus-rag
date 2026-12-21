@@ -17,6 +17,7 @@ See `docs/PROJECT_STATUS.md` and [ADR-0014](../adr/0014-revised-v1-schedule.md) 
 | L1–L5 | H1 lessons 1–5 | L1 streaming and the size limit, L2 real file type (magic bytes), L3 two identical uploads at once, L4 404 vs 403 for another tenant, L5 poison PDF fails safely |
 | V1–V4 | W3 decisions 1–4 | Who retries, batch limits, retry numbers, what to retry (see `03-embedding-concepts.md`) |
 | E1–E3 | W3 lessons 1–3 | E1 what an embedding is, E2 batching, E3 retries with backoff and the fake provider |
+| VS1–VS3 | W4 lessons 1–3 (vector search) | VS1 why a vector database and what Qdrant stores, VS2 the tenant filter, VS3 idempotent indexing and two-store consistency (see `04-vector-search-concepts.md`) |
 | U1–U6 | H1 upload decisions 1–6 | Upload format, type mismatch, duplicate response, 404 for other tenants, failed upload → 422, parsing in a child process (see `02-ingestion-concepts.md` → H1) |
 | P1–P3 | H1 plan decisions 1–3 | No re-processing of duplicates, the limit numbers, pinned SeaweedFS for local tests |
 | S1–S5 | H1 build slices 1–5 | S1 streaming receive + sniff, S2 child-process extraction, S3 `ingest_upload`, S4 API routes, S5 docs |
@@ -42,6 +43,15 @@ See `docs/PROJECT_STATUS.md` and [ADR-0014](../adr/0014-revised-v1-schedule.md) 
 | Cosine similarity | — | A score for how close two vectors point in the same direction; used to compare a question with chunks |
 | Vector database | — | A database that finds the nearest vectors fast. We use **Qdrant** |
 | HNSW | Hierarchical Navigable Small World | The graph index Qdrant uses to find near vectors without comparing against every vector |
+| ANN | Approximate Nearest Neighbour | Finding *almost* the closest vectors fast, instead of comparing against every vector (exact search) |
+| `ef` | — | HNSW search width: how many candidates to keep. Higher = better recall, slower |
+| Collection / point / payload | — | Qdrant's table / row (id + vector) / filterable JSON fields on a row |
+| BM25 | Best Match 25 | A keyword-ranking formula (term frequency + rarity); Postgres full-text search is similar but not BM25 |
+| Cross-encoder reranker | — | A model that reads the question and a chunk together and re-scores the top results; slower, more accurate |
+| RBAC | Role-Based Access Control | Permissions given by role (e.g. "HR can read salary docs") |
+| Groundedness / faithfulness | — | Whether every claim in an answer is supported by the retrieved text |
+| Semantic cache | — | Reusing a stored answer for a question that is *similar*, not identical; must be keyed by tenant and permissions |
+| Model routing | — | Sending easy questions to a smaller, cheaper model |
 | Hybrid search | — | Combining keyword search (exact words) with vector search (meaning) |
 | RRF | Reciprocal Rank Fusion | A simple way to merge two ranked result lists into one (used for hybrid search) |
 | Grounding | — | Making the LLM answer only from the retrieved chunks, and say so when they don't contain the answer |

@@ -11,7 +11,10 @@ One file per phase. Each explains the concepts that phase relies on, in plain la
 | 1: Foundation | [01-foundation-concepts.md](01-foundation-concepts.md) |
 | 2: Ingestion (and H1 upload API) | [02-ingestion-concepts.md](02-ingestion-concepts.md) (written step by step) |
 | 3: Embeddings (W3) | [03-embedding-concepts.md](03-embedding-concepts.md): embeddings, cosine similarity, batching, backoff with jitter, fake provider |
+| 3: Vector search (W4) | [04-vector-search-concepts.md](04-vector-search-concepts.md): ANN and HNSW, Qdrant points and payloads, the tenant filter |
 | 6: Evaluation (started early) | [06-evaluation-concepts.md](06-evaluation-concepts.md): revisions as metadata, baselines, Hit@5, golden set, data provenance |
+
+**Interview questions from outside sources:** [rag-interview-questions.md](rag-interview-questions.md), answered from NexusRAG's design.
 
 **Glossary:** [glossary.md](glossary.md) spells out every short form and project code (AC, W2, Hit@5, RRF …).
 

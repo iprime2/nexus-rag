@@ -103,4 +103,5 @@ Cut line: [ADR-0013](adr/0013-portfolio-v1-cut-line.md); dates revised by [ADR-0
 ## Next recommended steps
 1. **W4** (target Tue 2026-12-29): lesson, owner's spec, then build. Then W5, EV, aiming for the 2027-01-04 checkpoint. H1 (l3-1) and W3 (l3-2) merged 2026-12-20; mark both done in the tracker. Tracker IDs follow the 2026-12-21 renumbering.
 2. Follow-up (not scheduled, owner decision 2026-12-17): detect low-quality (garbled) text pages in W1 and flag them; re-OCR after v1.
-3. Still open from 2026-11-25: verify each AC's active/cancelled status on the FAA AC index; protect `main` (require both CI checks); keep answering ⭐ defense questions (2–3 per session).
+3. Evidence-gated ideas (owner decision 2026-12-21, from an interview reel; see `docs/learning/rag-interview-questions.md`): a semantic answer cache keyed by tenant and permissions, routing simple questions to a smaller model (data from Phase 4), and a claim-level groundedness check (if EV faithfulness shows a need). Not scheduled; no change to Phase 3 dates.
+4. Still open from 2026-11-25: verify each AC's active/cancelled status on the FAA AC index; protect `main` (require both CI checks); keep answering ⭐ defense questions (2–3 per session).
