@@ -131,6 +131,13 @@ flowchart TD
 | Deleted document activated | a deleted document comes back | `test_a_deleted_document_is_not_activated`; planted bug caught |
 | Fake vectors in production | search silently useless | `test_the_fake_embedding_provider_is_refused_in_production` |
 
+## Review gate (PR #40, 2026-12-21)
+| # | Question | Owner's answer | Result |
+|---|---|---|---|
+| R1 | Predict: hits c1 0.9, c2 0.8 (version SUPERSEDED), c3 0.7, top_k 3 | Found the validation loop; reason "version_inactive" | **Partly.** Returns `[c1, c3]` in that order, logs `search.dropped not_current=1` (counts only), no refill. `_drop_reason` checks `document_inactive`, then `not_current`, then `version_inactive`; a SUPERSEDED version is no longer current, so the first matching reason is `not_current` |
+| R2 | What if Postgres fails in transaction 2 after the points are written? | "index.cleanup_failed"; "it retries itself" | ❌ **answer given.** The database error is not caught (`index_version` catches only `EmbeddingError` and `VectorStoreUnavailableError`), so the API answers 500 and `_mark_failed` never runs. The version stays `PROCESSING`; its points stay in Qdrant but are never returned (not current, not ACTIVE). A re-upload answers "duplicate" because `PROCESSING` counts as live: the version is stuck. Nothing retries by itself yet: that is H2's sweeper (the owner's instinct matches the production design) |
+| R3 | Code reading: drop `tenant_id == …` from `PostgresChunkReader.fetch`; does spec test 1 still pass? | "you will get the data for other users" | **Partly.** The reader *would* return another tenant's row if given its ID, but spec test 1 **still passes**: Qdrant's tenant filter means B's search never produces A's IDs. Only `test_reader_never_returns_another_tenants_row` (B's tenant, A's chunk ID, straight to the reader) catches it. Lesson: an end-to-end test can't see a broken inner layer while another layer covers it, so each isolation layer needs its own test |
+
 ## Check-question results (honest record)
 | Q | Topic | Result |
 |---|---|---|
