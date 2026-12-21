@@ -79,5 +79,9 @@ Tests 1–3 run against **real Qdrant and Postgres** as integration tests too (t
 - Dense search only: keyword search and fusion come in H4.
 - Isolation is per **tenant**; per-user document permissions (ACL) are deferred to Phase 5 (ADR-0013).
 - Indexing runs inline (S5, decisions VD5–VD7) until H2 moves it to workers: an upload's answer waits for embedding, which with retries can take minutes in the worst case.
-- A process killed between the two transactions leaves a version `PROCESSING` forever, and re-uploading it answers "duplicate". H2's sweeper fixes this; until then an operator marks it `FAILED`.
+- **Stuck `PROCESSING` version** (review gate R2, owner chose "known limit until H2", 2026-12-21). A process killed between the two transactions, or a Postgres error in transaction 2 after the points are written, leaves the version `PROCESSING`: its points are never returned (not current), but re-uploading the file answers "duplicate". H2's job rows and sweeper retry it automatically. Until then an operator marks it `FAILED`, then the file can be uploaded again:
+  ```sql
+  UPDATE document_versions SET status = 'FAILED'
+  WHERE tenant_id = :tenant_id AND id = :version_id AND status = 'PROCESSING';
+  ```
 - If a re-index produces fewer chunks, points with a higher `chunk_index` stay in Qdrant. Search drops them (no Postgres row), but they can take top-k slots. The planned fix is "delete points with `chunk_index >= chunk_count`" (ingestion-workflow §5).
