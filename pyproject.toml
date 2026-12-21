@@ -14,6 +14,7 @@ dependencies = [
     "pydantic-settings>=2.16.4",
     "pypdf>=7.3.1",
     "python-multipart>=0.0.37",
+    "qdrant-client>=1.20.1",
     "redis>=8.2.0",
     "sqlalchemy[asyncio]>=2.1.10",
     "structlog>=26.1.0",

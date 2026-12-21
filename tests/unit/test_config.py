@@ -8,6 +8,7 @@ from app.core.config import Environment, Settings
 from app.ingestion.chunking import ChunkingSettings
 from app.ingestion.embedding import EmbeddingSettings
 from app.main import create_app
+from app.vectorstore import VectorStoreSettings
 
 
 def test_defaults_are_safe_for_local_development(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -103,6 +104,26 @@ def test_embedding_defaults_match_the_w3_spec() -> None:
         request_timeout_seconds=30.0,
     )
     assert settings.openai_api_key is None
+
+
+def test_vector_store_defaults_match_the_w4_spec() -> None:
+    settings = Settings(_env_file=None)
+
+    assert settings.vector_store == VectorStoreSettings(
+        alias="chunks",
+        collection="chunks__text-embedding-3-small__v1",
+        dimensions=1536,
+        timeout_seconds=5,
+    )
+
+
+def test_the_collection_name_follows_the_embedding_model() -> None:
+    # ADR-0003: one collection per model, so vectors of two models never mix.
+    settings = Settings(
+        _env_file=None, embedding_model="text-embedding-3-large", qdrant_collection_version=2
+    )
+
+    assert settings.vector_store.collection == "chunks__text-embedding-3-large__v2"
 
 
 def test_a_batch_must_fit_the_largest_chunk() -> None:

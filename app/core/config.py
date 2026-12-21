@@ -23,6 +23,7 @@ from sqlalchemy import URL
 
 from app.ingestion.chunking.models import MIN_CHUNK_SIZE, ChunkingSettings
 from app.ingestion.embedding.models import PROVIDER_MAX_INPUTS, EmbeddingSettings
+from app.vectorstore.models import VectorStoreSettings
 
 
 class Environment(StrEnum):
@@ -80,6 +81,12 @@ class Settings(BaseSettings):
     # Qdrant (vector store).
     qdrant_url: AnyHttpUrl = AnyHttpUrl("http://localhost:6333")
     qdrant_api_key: SecretStr | None = None
+    # W4 (VD3): reads and writes use the alias; it points at the collection
+    # chunks__<embedding_model>__v<version> (ADR-0003). Bump the version to
+    # re-embed into a new collection, then switch the alias.
+    qdrant_collection_alias: str = "chunks"
+    qdrant_collection_version: int = Field(default=1, ge=1)
+    qdrant_timeout_seconds: int = Field(default=5, ge=1, le=60)
 
     # S3-compatible object storage. Leave the endpoint and keys unset on AWS:
     # boto3 then talks to real S3 and takes credentials from the IAM role.
@@ -153,6 +160,15 @@ class Settings(BaseSettings):
             backoff_base_seconds=self.embedding_backoff_base_seconds,
             backoff_cap_seconds=self.embedding_backoff_cap_seconds,
             request_timeout_seconds=self.embedding_request_timeout_seconds,
+        )
+
+    @property
+    def vector_store(self) -> VectorStoreSettings:
+        return VectorStoreSettings(
+            alias=self.qdrant_collection_alias,
+            collection=(f"chunks__{self.embedding_model}__v{self.qdrant_collection_version}"),
+            dimensions=self.embedding_dimensions,
+            timeout_seconds=self.qdrant_timeout_seconds,
         )
 
     @property
