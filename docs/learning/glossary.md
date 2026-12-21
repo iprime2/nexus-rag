@@ -18,6 +18,7 @@ See `docs/PROJECT_STATUS.md` and [ADR-0014](../adr/0014-revised-v1-schedule.md) 
 | V1–V4 | W3 decisions 1–4 | Who retries, batch limits, retry numbers, what to retry (see `03-embedding-concepts.md`) |
 | E1–E3 | W3 lessons 1–3 | E1 what an embedding is, E2 batching, E3 retries with backoff and the fake provider |
 | VS1–VS3 | W4 lessons 1–3 (vector search) | VS1 why a vector database and what Qdrant stores, VS2 the tenant filter, VS3 idempotent indexing and two-store consistency (see `04-vector-search-concepts.md`) |
+| VD1–VD4 | W4 decisions 1–4 | Qdrant client, where indexing runs, collection setup, old-version cleanup (see `04-vector-search-concepts.md`) |
 | U1–U6 | H1 upload decisions 1–6 | Upload format, type mismatch, duplicate response, 404 for other tenants, failed upload → 422, parsing in a child process (see `02-ingestion-concepts.md` → H1) |
 | P1–P3 | H1 plan decisions 1–3 | No re-processing of duplicates, the limit numbers, pinned SeaweedFS for local tests |
 | S1–S5 | H1 build slices 1–5 | S1 streaming receive + sniff, S2 child-process extraction, S3 `ingest_upload`, S4 API routes, S5 docs |

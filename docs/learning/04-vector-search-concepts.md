@@ -38,6 +38,17 @@ The fix, four layers: (1) the filter runs **inside** the search (payload index o
 
 Alternatives: a collection per tenant (strong isolation, heavy with thousands of tenants), an instance per tenant (enterprise only).
 
+## VS3: idempotent indexing and two-store consistency (ADR-0003)
+Postgres and Qdrant can't share one transaction. Rule: **Postgres is the authority**; Qdrant is a derived index that can be rebuilt.
+
+| Story | Naive approach | What breaks | Fix |
+|---|---|---|---|
+| Crash after 60 of 100 points, retry | Random point IDs (`uuid4()`) | Duplicates: the same chunk twice in the top 5 | Fixed IDs `uuid5(version:index)`: a retry overwrites |
+| V2 replaces V1 | Delete V1's points, then write V2's | A crash in between and the document vanishes from search | Write V2, then mark it current in Postgres; search drops non-current versions; clean V1 up later |
+| Qdrant down during search | Return `[]` | Looks like "no relevant information": the outage is hidden | Raise → 503, log, readiness fails; indexing fails with a retryable error |
+
+Pattern: idempotent write + one authority + a check on every read.
+
 ## Check-question results (honest record)
 | Q | Topic | Result |
 |---|---|---|
@@ -45,6 +56,8 @@ Alternatives: a collection per tenant (strong isolation, heavy with thousands of
 | Q18 | HNSW misses a true #3: bug? what to change? | Mostly ✅: approximate by design, higher `ef` gives better recall. Added: it costs speed, and "often" must be measured as recall@k against exact search |
 | Q19 | B has 3 relevant chunks, A has 1,000 closer ones, top 5: filter after vs inside the search | ✅ (a) 0, (b) B's 3 (plus up to 2 less relevant B chunks if B has more) |
 | Q20 | Find the bugs in `store.search(vector, filter={"tenant_id": body["tenant_id"]})` | Partly: saw that the tenant comes from the request body, but didn't name the risk; answer given: (1) a caller can send another tenant's ID (leak), (2) the filter is optional, so a call without it searches every tenant. Fix: `search(tenant: TenantContext, …)` builds the filter itself |
+| Q21 | 100-chunk version crashes after 60 points; retry writes all 100: points with fixed IDs / with `uuid4()` | ❌ mixed up a retry of the same version with a new version; answer given: 100 (60 overwritten + 40 new) / 160 (60 + 100) |
+| Q22 | Qdrant down: X returns `[]`, Y raises → 503. What does the user see; why is X dangerous? | Partly: described Y's fix; answer given: X shows a normal-looking "couldn't find it" answer, no error, no alert, so the outage is invisible to operations; Y shows "search unavailable, try again" and fires alerts |
 
 ## Interview questions
 - **"Why a vector database instead of a loop over vectors?"** Exact search grows with the corpus; HNSW makes search a few hundred comparisons, trading a little recall for speed.
