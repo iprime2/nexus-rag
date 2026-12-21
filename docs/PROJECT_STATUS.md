@@ -68,12 +68,12 @@ Cut line: [ADR-0013](adr/0013-portfolio-v1-cut-line.md); dates revised by [ADR-0
 | W1 ✅ | Text extraction + cleaning (PDF, TXT) as pure pipeline stages; ADR-0012 | – | done |
 | W2 ✅ | Token-aware chunking (W2a, #27) → `document_chunks`, idempotent + atomic `save_chunks`, checksum dedupe, original file to object storage, CLI `ingest` (W2b, #28) | – | done 2026-12-19 |
 | H1 ✅ | `POST /v1/documents` + `GET /v1/documents/{id}`: store the file, dedupe, size and type limits, process **inline** with the existing ingest pipeline. Tests: duplicate (also two at once), too large, wrong type, other tenant gets 404, poison PDF ends failed with no crash. **Built 2026-12-20** (slices S1–S5), review gate done, **defended** (finding F1 fixed), merged in #33 | l3-1 | done 2026-12-20 |
-| W3 ✅ | Embedding batcher (owner's spec): `EmbeddingProvider` + OpenAI + a deterministic fake that can inject 429s. **Built 2026-12-20** ([spec](specs/w3-embedding-batcher.md), slices S1–S5), review gate done (a missing test found and added), **defended**, merged in #36 | new tracker subtopic (being added) | done 2026-12-20 |
+| W3 ✅ | Embedding batcher (owner's spec): `EmbeddingProvider` + OpenAI + a deterministic fake that can inject 429s. **Built 2026-12-20** ([spec](specs/w3-embedding-batcher.md), slices S1–S5), review gate done (a missing test found and added), **defended**, merged in #36 | l3-2 | done 2026-12-20 |
 | W4 | Qdrant indexing + tenant-filtered search (owner's spec), CLI `search`. Tests: tenant A never sees B; Qdrant down gives a clear error and readiness fails | l3-3 | Tue 2026-12-29 |
 | W5 | Cited answers (owner's spec: prompt assembly + citation parser), CLI `ask` + `POST /v1/query`, Langfuse traces for embedding and generation, then SSE streaming with citations at the end of the stream. A fake LLM (latency, 429s, timeouts) for tests | l3-4 | Sat 2027-01-02 |
-| EV | 30 owner-verified questions in `eval/golden_set.jsonl` (empty today), metric functions (owner's spec: recall@k, MRR), a real baseline report, and a CI check running retrieval-only metrics on question embeddings cached as fixtures (no API cost per run) | l3-6 | Mon 2027-01-04 |
-| H2 | Celery: upload returns 202, workers run jobs through the existing state machine, a reconciler re-queues stuck jobs. Tests: worker killed mid-job (lease, fencing, no duplicate chunks), broker restart loses no job, poison document dead-lettered | l3-2 | Wed 2027-01-06 |
-| Local v1 | One-command Docker Compose run, README (local results, real eval numbers), C4 container diagram, test summary; handover doc with a short adoption plan and a 5-minute demo script, on the local version | l3-5, l3-8 | Fri 2027-01-08 |
+| EV | 30 owner-verified questions in `eval/golden_set.jsonl` (empty today), metric functions (owner's spec: recall@k, MRR), a real baseline report, and a CI check running retrieval-only metrics on question embeddings cached as fixtures (no API cost per run) | l3-5 | Mon 2027-01-04 |
+| H2 | Celery: upload returns 202, workers run jobs through the existing state machine, a reconciler re-queues stuck jobs. Tests: worker killed mid-job (lease, fencing, no duplicate chunks), broker restart loses no job, poison document dead-lettered | l3-6 | Wed 2027-01-06 |
+| Local v1 | One-command Docker Compose run, README (local results, real eval numbers), C4 container diagram, test summary; handover doc with a short adoption plan and a 5-minute demo script, on the local version | l3-8, l3-9 | Fri 2027-01-08 |
 | – | Buffer | – | Sat 2027-01-09 |
 | H3 | DOCX/HTML extractors, deep validation | – | only if a corpus needs it |
 
@@ -101,6 +101,6 @@ Cut line: [ADR-0013](adr/0013-portfolio-v1-cut-line.md); dates revised by [ADR-0
 - H1: the loser of two identical uploads at once leaves an orphaned object in S3 (accepted in W2b, cleanable later).
 
 ## Next recommended steps
-1. **W4** (target Tue 2026-12-29): lesson, owner's spec, then build. Then W5, EV, aiming for the 2027-01-04 checkpoint. H1 (l3-1) and W3 merged 2026-12-20; mark both done in the tracker.
+1. **W4** (target Tue 2026-12-29): lesson, owner's spec, then build. Then W5, EV, aiming for the 2027-01-04 checkpoint. H1 (l3-1) and W3 (l3-2) merged 2026-12-20; mark both done in the tracker. Tracker IDs follow the 2026-12-21 renumbering.
 2. Follow-up (not scheduled, owner decision 2026-12-17): detect low-quality (garbled) text pages in W1 and flag them; re-OCR after v1.
 3. Still open from 2026-11-25: verify each AC's active/cancelled status on the FAA AC index; protect `main` (require both CI checks); keep answering ⭐ defense questions (2–3 per session).
