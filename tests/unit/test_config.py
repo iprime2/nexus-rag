@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 from httpx import ASGITransport, AsyncClient
-from pydantic import ValidationError
+from pydantic import SecretStr, ValidationError
 
 from app.core.config import Environment, Settings
 from app.ingestion.chunking import ChunkingSettings
@@ -179,3 +179,26 @@ def test_env_example_is_valid_and_complete() -> None:
         if line.startswith("NEXUS_")
     }
     assert documented == set(type(settings).model_fields)
+
+
+# E3 (owner, 2026-12-21): the provider is chosen by a setting; production
+# refuses the fake and refuses to start without the real provider's key.
+
+
+def test_the_real_embedding_provider_is_the_default() -> None:
+    assert Settings(_env_file=None).embedding_provider == "openai"
+
+
+def test_the_fake_embedding_provider_is_refused_in_production() -> None:
+    with pytest.raises(ValidationError, match="NEXUS_EMBEDDING_PROVIDER=fake"):
+        Settings(
+            _env_file=None,
+            environment=Environment.PRODUCTION,
+            embedding_provider="fake",
+            openai_api_key=SecretStr("sk-test"),
+        )
+
+
+def test_production_needs_the_embedding_key() -> None:
+    with pytest.raises(ValidationError, match="NEXUS_OPENAI_API_KEY"):
+        Settings(_env_file=None, environment=Environment.PRODUCTION)

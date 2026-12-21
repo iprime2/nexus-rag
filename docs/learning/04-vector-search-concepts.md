@@ -16,6 +16,15 @@ Design: [ADR-0003](../adr/0003-qdrant-for-vectors-postgres-for-text.md) (Qdrant 
 | VD3 | Collection, tenant index and alias setup | An idempotent setup command, run like a migration; readiness fails if the alias is missing | Explicit and repeatable | Create on first write: races, and a typo silently creates an empty collection |
 | VD4 | Old version's points | Search always drops non-current versions, **and** V1's points are deleted right after the switch (failure logged, left for a later cleanup) | Correct search either way, and no build-up of dead points | Only drop at search time, clean up in a later job |
 
+### Build decisions E1–E3 (S5, 2026-12-21: the owner took all recommendations)
+Asked during the build of S5 (indexing inside ingest), because there is no job system until H2.
+
+| # | Decision | Chosen | Why | Rejected alternative |
+|---|---|---|---|---|
+| E1 | Transaction shape | **Two transactions**: chunks commit as `PROCESSING` → embed and upsert with no transaction open → a short completion transaction (`ACTIVE`, old version `SUPERSEDED`, `current_version_id` switched) | Embedding can take tens of seconds; holding a pooled connection that long repeats finding F1, and an open INSERT holds the duplicate-check lock | One transaction around everything: simpler, but blocks the pool and racing uploads |
+| E2 | What a failure leaves | Version **`FAILED`**, its points deleted best effort, 503 when a later retry can work (500 when it needs a fix). `FAILED` is not "already uploaded", so **uploading again is the retry**. A re-index of an `ACTIVE` version that fails leaves it `ACTIVE` | Nothing stuck half-done; the user has a retry path | Leave it `PROCESSING`: a re-upload answers "duplicate", so a separate reindex command is needed |
+| E3 | Embedding provider choice | Setting `NEXUS_EMBEDDING_PROVIDER=openai\|fake`, default `openai`; production refuses `fake` and refuses to start without the key | A missing key must be loud, never quietly useless vectors | Infer from the key: a missing key in production would silently switch to fake vectors |
+
 ## VS1: why a vector database, and what it stores
 **Exact search** compares the question with every chunk: 1,000,000 chunks × 1,536 numbers ≈ 1.5 billion multiply-adds per question. Work grows in step with the corpus.
 

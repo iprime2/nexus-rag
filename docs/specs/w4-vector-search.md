@@ -78,3 +78,6 @@ Tests 1–3 run against **real Qdrant and Postgres** as integration tests too (t
 - No refill after drops; drops should be rare (old versions are deleted after a switch, VD4).
 - Dense search only: keyword search and fusion come in H4.
 - Isolation is per **tenant**; per-user document permissions (ACL) are deferred to Phase 5 (ADR-0013).
+- Indexing runs inline (S5, decisions E1–E3) until H2 moves it to workers: an upload's answer waits for embedding, which with retries can take minutes in the worst case.
+- A process killed between the two transactions leaves a version `PROCESSING` forever, and re-uploading it answers "duplicate". H2's sweeper fixes this; until then an operator marks it `FAILED`.
+- If a re-index produces fewer chunks, points with a higher `chunk_index` stay in Qdrant. Search drops them (no Postgres row), but they can take top-k slots. The planned fix is "delete points with `chunk_index >= chunk_count`" (ingestion-workflow §5).

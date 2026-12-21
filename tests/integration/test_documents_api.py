@@ -13,7 +13,9 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.auth.service import create_tenant, issue_api_key
 from app.core.config import Settings
 from app.db.models import Document
+from app.ingestion.embedding.fake import FakeEmbeddingProvider
 from app.main import create_app
+from app.vectorstore.fake import InMemoryVectorStore
 from tests.integration.factories import WordCounter
 from tests.unit.extraction.pdf_builder import build_pdf
 
@@ -50,16 +52,36 @@ def headers(key: str) -> dict[str, str]:
 
 
 @pytest.fixture
-async def client(settings: Settings, s3: "S3Client") -> AsyncIterator[AsyncClient]:
-    app = create_app(
-        settings.model_copy(update={"max_upload_bytes": LIMIT, "upload_deadline_seconds": 2.0})
-    )
+def store() -> InMemoryVectorStore:
+    return InMemoryVectorStore()
+
+
+def use_fakes(app: Any, store: InMemoryVectorStore, settings: Settings) -> None:
+    """Fake vectors and an in-memory store; tests/integration/test_indexing.py
+    covers real Qdrant."""
     app.state.token_counter = WordCounter()  # keeps the tokenizer download out of the test
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://t") as c:
-        yield c
+    app.state.vector_store = store
+    app.state.embedding_provider = FakeEmbeddingProvider(settings.embedding_dimensions)
+
+
+async def close(app: Any) -> None:
     await app.state.engine.dispose()
     await app.state.redis.aclose()
     await app.state.http.aclose()
+    await app.state.qdrant.close()
+
+
+@pytest.fixture
+async def client(
+    settings: Settings, s3: "S3Client", store: InMemoryVectorStore
+) -> AsyncIterator[AsyncClient]:
+    app = create_app(
+        settings.model_copy(update={"max_upload_bytes": LIMIT, "upload_deadline_seconds": 2.0})
+    )
+    use_fakes(app, store, settings)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://t") as c:
+        yield c
+    await close(app)
 
 
 async def new_key(session_factory: Factory, slug: str | None = None) -> str:
@@ -93,11 +115,42 @@ async def test_upload_creates_a_document_and_get_returns_it(
     assert document["title"] == "brakes"
     assert document["version"]["original_filename"] == "brakes.txt"
     assert document["version"]["size_bytes"] == len(BODY)
-    assert document["version"]["status"] == "PROCESSING"
+    assert document["version"]["status"] == "ACTIVE"  # indexed before the answer (W4 S5)
 
     fetched = await client.get(f"/v1/documents/{document['id']}", headers=headers(key))
     assert fetched.status_code == 200
     assert fetched.json() == document
+
+
+async def test_an_upload_writes_one_vector_per_chunk_for_its_tenant(
+    client: AsyncClient, session_factory: Factory, store: InMemoryVectorStore
+) -> None:
+    key = await new_key(session_factory)
+    created = await client.post("/v1/documents", content=multipart(BODY), headers=headers(key))
+
+    version_id = uuid.UUID(created.json()["document"]["version"]["id"])
+    points = list(store.points.values())
+    assert points  # the text produced at least one chunk
+    assert {p.document_version_id for p in points} == {version_id}
+    assert len({p.tenant_id for p in points}) == 1
+
+
+async def test_vector_store_down_is_503_and_uploading_again_retries(
+    client: AsyncClient, session_factory: Factory, store: InMemoryVectorStore
+) -> None:
+    key = await new_key(session_factory)
+    store.unavailable = True
+    failed = await client.post("/v1/documents", content=multipart(BODY), headers=headers(key))
+
+    assert failed.status_code == 503
+    assert failed.json()["code"] == "VECTOR_STORE_UNAVAILABLE"
+    assert "upload it again" in failed.json()["detail"]
+
+    # E2: the failed version is FAILED, so the same file is not a "duplicate".
+    store.unavailable = False
+    retried = await client.post("/v1/documents", content=multipart(BODY), headers=headers(key))
+    assert retried.status_code == 201
+    assert retried.json()["document"]["version"]["status"] == "ACTIVE"
 
 
 async def test_the_same_file_again_is_200_with_the_same_document(
@@ -253,7 +306,9 @@ async def test_another_tenants_document_looks_exactly_like_a_missing_one(
 
 
 @pytest.fixture
-async def one_connection_app(settings: Settings, s3: "S3Client") -> AsyncIterator[Any]:
+async def one_connection_app(
+    settings: Settings, s3: "S3Client", store: InMemoryVectorStore
+) -> AsyncIterator[Any]:
     """A pool of exactly one connection: any request that keeps it starves the others."""
     app = create_app(
         settings.model_copy(
@@ -266,11 +321,9 @@ async def one_connection_app(settings: Settings, s3: "S3Client") -> AsyncIterato
             }
         )
     )
-    app.state.token_counter = WordCounter()
+    use_fakes(app, store, settings)
     yield app
-    await app.state.engine.dispose()
-    await app.state.redis.aclose()
-    await app.state.http.aclose()
+    await close(app)
 
 
 async def test_a_slow_upload_does_not_hold_a_connection_while_streaming(

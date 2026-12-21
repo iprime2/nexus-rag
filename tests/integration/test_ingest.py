@@ -141,19 +141,28 @@ async def test_cli_ingest_prints_a_summary(
     session_factory: Factory,
     s3: "S3Client",
     settings: Settings,
+    vector_settings: Settings,
     manual: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """The CLI wires the real tokenizer and S3 client; asyncio.run needs its own thread."""
+    """The CLI wires the real tokenizer, S3 and Qdrant; asyncio.run needs its own thread."""
+    # This test's own Qdrant collection, and fake vectors (E3): no API key in CI.
+    cli_settings = settings.model_copy(
+        update={
+            "qdrant_collection_prefix": vector_settings.qdrant_collection_prefix,
+            "embedding_provider": "fake",
+        }
+    )
 
     def cli(*args: str) -> int:
-        return cli_main(list(args), settings)
+        return cli_main(list(args), cli_settings)
 
     assert await asyncio.to_thread(cli, "create-tenant", "--slug", "faa-co", "--name", "FAA") == 0
     assert await asyncio.to_thread(cli, "ingest", str(manual), "--tenant", "faa-co") == 0
     first = capsys.readouterr().out
     assert "status:      new" in first
     assert "pages:       3" in first
+    assert "version ACTIVE" in first
 
     assert await asyncio.to_thread(cli, "ingest", str(manual), "--tenant", "faa-co") == 0
     assert "already ingested" in capsys.readouterr().out

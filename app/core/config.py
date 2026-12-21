@@ -134,6 +134,9 @@ class Settings(BaseSettings):
     embedding_backoff_cap_seconds: float = Field(default=16.0, gt=0)
     embedding_request_timeout_seconds: float = Field(default=30.0, gt=0)
     openai_api_key: SecretStr | None = None  # only needed for real embedding calls
+    # E3 (W4): "fake" gives deterministic vectors with no network or key, for
+    # local stacks and CI. Production refuses it (see the validator below).
+    embedding_provider: Literal["openai", "fake"] = "openai"
 
     @property
     def database_url(self) -> URL:
@@ -197,6 +200,18 @@ class Settings(BaseSettings):
         # A cross-field rule: each field is valid on its own, but this combination isn't.
         if self.environment is Environment.PRODUCTION and self.debug:
             raise ValueError("NEXUS_DEBUG must be false when NEXUS_ENVIRONMENT=production")
+        return self
+
+    @model_validator(mode="after")
+    def _production_embeds_for_real(self) -> Self:
+        # E3: fake vectors would make search silently useless, and a missing key
+        # would only show up at the first upload. Both stop production at startup.
+        if self.environment is not Environment.PRODUCTION:
+            return self
+        if self.embedding_provider == "fake":
+            raise ValueError("NEXUS_EMBEDDING_PROVIDER=fake is not allowed in production")
+        if self.openai_api_key is None:
+            raise ValueError("NEXUS_OPENAI_API_KEY is required in production")
         return self
 
     @model_validator(mode="after")

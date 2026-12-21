@@ -29,9 +29,13 @@ from app.core.config import Settings, get_settings
 from app.db.session import create_engine, create_sessionmaker
 from app.evaluation.golden_set import validate_golden_set
 from app.ingestion.chunking import TiktokenCounter
+from app.ingestion.embedding import EmbeddingError
+from app.ingestion.embedding.factory import create_embedding_provider
 from app.ingestion.extraction import MIME_TYPES_BY_SUFFIX, ExtractionError, extract_document
+from app.ingestion.indexing import IndexingError, IndexResult, index_version
 from app.ingestion.ingest import IngestResult, ingest_file
 from app.storage.s3 import create_s3_client
+from app.vectorstore.qdrant import QdrantVectorStore, create_client
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -106,7 +110,7 @@ def run_check_golden_set(path: Path, manifest: Path) -> int:
     return 1 if errors else 0
 
 
-def print_ingest_summary(result: IngestResult) -> None:
+def print_ingest_summary(result: IngestResult, indexed: IndexResult) -> None:
     tokens = [chunk.token_count for chunk in result.chunks]
     print(f"document id: {result.document_id}")
     print(f"version id:  {result.version_id}")
@@ -116,6 +120,9 @@ def print_ingest_summary(result: IngestResult) -> None:
     if tokens:
         average = sum(tokens) / len(tokens)
         print(f"tokens:      min {min(tokens)}, avg {average:.0f}, max {max(tokens)}")
+    print(f"indexed:     {indexed.points} vectors, version ACTIVE (searchable)")
+    if indexed.superseded_version_id is not None:
+        print(f"superseded:  {indexed.superseded_version_id}")
 
 
 async def run(args: argparse.Namespace, settings: Settings) -> int:
@@ -162,6 +169,8 @@ async def run(args: argparse.Namespace, settings: Settings) -> int:
                     print(f"error: no tenant {args.tenant!r}", file=sys.stderr)
                     return 1
                 try:
+                    # Before anything is written: a missing key stops here (E3).
+                    provider = create_embedding_provider(settings)
                     result = await ingest_file(
                         session,
                         create_s3_client(settings),
@@ -170,11 +179,32 @@ async def run(args: argparse.Namespace, settings: Settings) -> int:
                         path=args.path,
                         counter=TiktokenCounter(settings.tokenizer_encoding),
                     )
-                except ExtractionError as error:
+                except (EmbeddingError, ExtractionError) as error:
                     print(f"error: {error.code}: {error.message}", file=sys.stderr)
                     return 1
-                await session.commit()  # one transaction: registration + chunks
-                print_ingest_summary(result)
+                await session.commit()  # transaction 1: registration + chunks
+                qdrant = create_client(settings)
+                try:
+                    indexed = await index_version(  # transaction 2 inside (E1)
+                        session,
+                        QdrantVectorStore(qdrant, settings.vector_store),
+                        provider,
+                        settings,
+                        tenant_id=found.id,
+                        document_id=result.document_id,
+                        version_id=result.version_id,
+                        chunks=result.chunks,
+                    )
+                except IndexingError as error:
+                    print(f"error: {error.code}: {error.message}", file=sys.stderr)
+                    if error.retryable:
+                        print(
+                            "The file is stored; run the same command again later.", file=sys.stderr
+                        )
+                    return 1
+                finally:
+                    await qdrant.close()
+                print_ingest_summary(result, indexed)
         return 0
     finally:
         await engine.dispose()
