@@ -22,13 +22,15 @@ ADR-0014 ran NexusRAG as a second track at about 10 hours a week, with a public 
 | # | Step | Target | Tracker item |
 |---|---|---|---|
 | 1 | **H1** `POST /v1/documents` + `GET /v1/documents/{id}`: store the file, dedupe, size and type limits, process **inline** with the existing ingest pipeline. Tests: duplicate (also two at once), too large, wrong type, other tenant gets 404, poison PDF ends failed with no crash | Tue 2026-12-22 | l3-1 |
-| 2 | **W3** embedding batcher (owner's spec): `EmbeddingProvider` + OpenAI + a deterministic fake that can inject 429s | Sat 2026-12-26 | – |
+| 2 | **W3** embedding batcher (owner's spec): `EmbeddingProvider` + OpenAI + a deterministic fake that can inject 429s | Sat 2026-12-26 | l3-2 |
 | 3 | **W4** Qdrant indexing + tenant-filtered search (owner's spec), CLI `search`. Tests: tenant A never sees B; Qdrant down gives a clear error and readiness fails | Tue 2026-12-29 | l3-3 |
 | 4 | **W5** cited answers (owner's spec: prompt assembly + citation parser), CLI `ask` + `POST /v1/query`, Langfuse traces for embedding and generation, then SSE streaming with citations at the end of the stream. A fake LLM (latency, 429s, timeouts) for tests | Sat 2027-01-02 | l3-4 |
-| 5 | **EV**: 30 owner-verified questions in `eval/golden_set.jsonl` (empty today), metric functions (owner's spec: recall@k, MRR), a real baseline report, and a CI check running retrieval-only metrics on question embeddings cached as fixtures (no API cost per run) | Mon 2027-01-04 | l3-6 |
-| 6 | **H2** Celery: upload returns 202, workers run jobs through the existing state machine, a reconciler re-queues stuck jobs. Tests: worker killed mid-job (lease, fencing, no duplicate chunks), broker restart loses no job, poison document dead-lettered | Wed 2027-01-06 | l3-2 |
-| 7 | One-command Docker Compose run, README (local results, real eval numbers), C4 container diagram, test summary; handover doc with a short adoption plan and a 5-minute demo script, on the local version | Fri 2027-01-08 | l3-5, l3-8 |
+| 5 | **EV**: 30 owner-verified questions in `eval/golden_set.jsonl` (empty today), metric functions (owner's spec: recall@k, MRR), a real baseline report, and a CI check running retrieval-only metrics on question embeddings cached as fixtures (no API cost per run) | Mon 2027-01-04 | l3-5 |
+| 6 | **H2** Celery: upload returns 202, workers run jobs through the existing state machine, a reconciler re-queues stuck jobs. Tests: worker killed mid-job (lease, fencing, no duplicate chunks), broker restart loses no job, poison document dead-lettered | Wed 2027-01-06 | l3-6 |
+| 7 | One-command Docker Compose run, README (local results, real eval numbers), C4 container diagram, test summary; handover doc with a short adoption plan and a 5-minute demo script, on the local version | Fri 2027-01-08 | l3-8, l3-9 |
 | – | Buffer | Sat 2027-01-09 | – |
+
+Tracker items follow the FDE Journey tracker as renumbered on 2026-12-21 (W3 got its own item, l3-2; there is no l3-7). Only the IDs changed, not the order or dates above.
 
 ### After Phase 3
 
