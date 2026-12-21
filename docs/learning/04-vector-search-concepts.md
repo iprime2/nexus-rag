@@ -8,6 +8,14 @@ Notes for revision. The lessons happen in chat first; this file keeps what was t
 
 Design: [ADR-0003](../adr/0003-qdrant-for-vectors-postgres-for-text.md) (Qdrant for vectors, Postgres for text), [ADR-0008](../adr/0008-tenant-isolation-strategy.md) (shared collection + mandatory tenant filter).
 
+## Owner decisions (VD1–VD4, 2026-12-21: the owner took all recommendations)
+| # | Decision | Chosen | Why | Rejected alternative |
+|---|---|---|---|---|
+| VD1 | Qdrant client | Official `qdrant-client` 1.20.1 (matches server 1.20.2) | Typed, async, maintained; the expected tool. Cost: a new dependency with `grpcio`, `protobuf`, `numpy`, `portalocker`, `urllib3` | Own thin client over `httpx`: no new dependency, but we own ~5 calls and their models |
+| VD2 | Where indexing runs | Inside the ingest job after chunking: `CHUNKED → EMBEDDING → INDEXING → COMPLETED` | The states exist; H2 later moves the same stages to workers unchanged | A separate manual `index` command: documents unsearchable until someone runs it |
+| VD3 | Collection, tenant index and alias setup | An idempotent setup command, run like a migration; readiness fails if the alias is missing | Explicit and repeatable | Create on first write: races, and a typo silently creates an empty collection |
+| VD4 | Old version's points | Search always drops non-current versions, **and** V1's points are deleted right after the switch (failure logged, left for a later cleanup) | Correct search either way, and no build-up of dead points | Only drop at search time, clean up in a later job |
+
 ## VS1: why a vector database, and what it stores
 **Exact search** compares the question with every chunk: 1,000,000 chunks × 1,536 numbers ≈ 1.5 billion multiply-adds per question. Work grows in step with the corpus.
 
