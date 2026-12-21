@@ -25,11 +25,26 @@ The trade: it is **approximate**. It sometimes misses a true top-k chunk. Higher
 
 Alternatives: pgvector (one database, but weaker filtered search and vector load shared with the app database), Weaviate or Milvus (heavier than needed).
 
+## VS2: the tenant filter (ADR-0008)
+One shared collection for all tenants. Three naive approaches and why they break:
+
+| Naive approach | Why it breaks |
+|---|---|
+| Filter after searching (global top 5, then drop other tenants) | A big tenant fills the top 5; a small tenant gets nothing even though its answer exists |
+| `tenant_id` from the request body or prompt | Anyone can type another tenant's ID: a cross-tenant leak |
+| Every caller remembers to add the filter | One forgotten call is a leak, and no test fails |
+
+The fix, four layers: (1) the filter runs **inside** the search (payload index on `tenant_id` marked as the tenant key, so the graph walk only visits that tenant's points); (2) the tenant comes from the API key (`TenantContext`), never from input or the model; (3) `VectorStore.search(tenant, …)` requires the tenant and builds the filter itself; (4) Postgres re-checks tenant, current version and deletion when it fetches the text.
+
+Alternatives: a collection per tenant (strong isolation, heavy with thousands of tenants), an instance per tenant (enterprise only).
+
 ## Check-question results (honest record)
 | Q | Topic | Result |
 |---|---|---|
 | Q17 | Where do (a) the vector, (b) `tenant_id`, (c) chunk text, (d) `uuid5("V:3")` go? | ❌ restated the data model correctly but put all four in the payload; answer given: (a) vector, (b) payload, (c) not in Qdrant (Postgres), (d) point id |
 | Q18 | HNSW misses a true #3: bug? what to change? | Mostly ✅: approximate by design, higher `ef` gives better recall. Added: it costs speed, and "often" must be measured as recall@k against exact search |
+| Q19 | B has 3 relevant chunks, A has 1,000 closer ones, top 5: filter after vs inside the search | ✅ (a) 0, (b) B's 3 (plus up to 2 less relevant B chunks if B has more) |
+| Q20 | Find the bugs in `store.search(vector, filter={"tenant_id": body["tenant_id"]})` | Partly: saw that the tenant comes from the request body, but didn't name the risk; answer given: (1) a caller can send another tenant's ID (leak), (2) the filter is optional, so a call without it searches every tenant. Fix: `search(tenant: TenantContext, …)` builds the filter itself |
 
 ## Interview questions
 - **"Why a vector database instead of a loop over vectors?"** Exact search grows with the corpus; HNSW makes search a few hundred comparisons, trading a little recall for speed.
