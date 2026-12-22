@@ -21,6 +21,7 @@ from pydantic import AnyHttpUrl, Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import URL
 
+from app.generation.models import AssemblySettings
 from app.ingestion.chunking.models import MIN_CHUNK_SIZE, ChunkingSettings
 from app.ingestion.embedding.models import PROVIDER_MAX_INPUTS, EmbeddingSettings
 from app.vectorstore.models import VectorStoreSettings
@@ -178,6 +179,18 @@ class Settings(BaseSettings):
             timeout_seconds=self.qdrant_timeout_seconds,
         )
 
+    # Cited answers (W5, docs/specs/w5-cited-answers.md §2). The budget counts
+    # tokens of passage text; τ is a cosine similarity, calibrated later by EV.
+    context_token_budget: int = Field(default=6000, ge=1)
+    evidence_threshold: float = Field(default=0.30, ge=0.0, le=1.0)
+
+    @property
+    def assembly(self) -> AssemblySettings:
+        return AssemblySettings(
+            context_token_budget=self.context_token_budget,
+            evidence_threshold=self.evidence_threshold,
+        )
+
     @property
     def chunking(self) -> ChunkingSettings:
         return ChunkingSettings(chunk_size=self.chunk_size, chunk_overlap=self.chunk_overlap)
@@ -187,6 +200,13 @@ class Settings(BaseSettings):
         # Q14: a chunk larger than any batch would fit nowhere. Refuse to start.
         if self.embedding_batch_max_tokens < self.chunk_size:
             raise ValueError("NEXUS_EMBEDDING_BATCH_MAX_TOKENS must be at least NEXUS_CHUNK_SIZE")
+        return self
+
+    @model_validator(mode="after")
+    def _the_best_passage_always_fits(self) -> Self:
+        # W5 spec A5: passages are never cut, so a budget below one chunk could fit nothing.
+        if self.context_token_budget < self.chunk_size:
+            raise ValueError("NEXUS_CONTEXT_TOKEN_BUDGET must be at least NEXUS_CHUNK_SIZE")
         return self
 
     @model_validator(mode="after")

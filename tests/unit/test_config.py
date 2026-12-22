@@ -202,3 +202,15 @@ def test_the_fake_embedding_provider_is_refused_in_production() -> None:
 def test_production_needs_the_embedding_key() -> None:
     with pytest.raises(ValidationError, match="NEXUS_OPENAI_API_KEY"):
         Settings(_env_file=None, environment=Environment.PRODUCTION)
+
+
+# W5 spec case A7: a budget smaller than one chunk could never fit the best passage.
+def test_context_budget_below_chunk_size_refuses_to_start() -> None:
+    with pytest.raises(ValidationError, match="NEXUS_CONTEXT_TOKEN_BUDGET"):
+        Settings(_env_file=None, chunk_size=500, context_token_budget=499)
+
+
+def test_answer_settings_have_the_spec_defaults() -> None:
+    settings = Settings(_env_file=None)
+    assert (settings.context_token_budget, settings.evidence_threshold) == (6000, 0.30)
+    assert settings.assembly.context_token_budget == 6000

@@ -62,7 +62,7 @@ Runs once the answer is **complete**. **In:** the answer text and the source map
 5. "Rule [S9]." → no citations; invalid 1; `uncited` true.
 6. "[s1] [S01] [S0]" → not markers: no citations, invalid 0, `uncited` true.
 
-## 6. Build plan (proposed 2026-12-22, waiting for the owner's approval)
+## 6. Build plan (approved by the owner, 2026-12-22)
 Two PRs. Every slice starts with its failing tests.
 
 **W5a, this PR: answers with citations**
