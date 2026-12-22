@@ -15,6 +15,7 @@ Rules, each one tested in tests/unit/llm/test_chain.py:
 
 import asyncio
 from collections.abc import AsyncGenerator, Sequence
+from contextlib import aclosing
 from dataclasses import dataclass
 
 import structlog
@@ -110,23 +111,24 @@ class LLMClient:
         """The whole answer at once; raises ``LLMError`` on failure."""
         parts: list[str] = []
         usage = UsageReport(input_tokens=None, output_tokens=None)
-        async for event in self.stream(request):
-            if isinstance(event, TextDelta):
-                parts.append(event.text)
-            elif isinstance(event, UsageReport):
-                usage = event
-            elif isinstance(event, ProviderError):
-                code = "LLM_UNAVAILABLE" if event.retryable else "LLM_FAILED"
-                raise LLMError(code, f"{event.provider}: {event.message}")
-            else:
-                return LLMResult(
-                    text="".join(parts),
-                    stop_reason=event.stop_reason,
-                    provider=event.provider or "",
-                    model=event.model or "",
-                    input_tokens=usage.input_tokens,
-                    output_tokens=usage.output_tokens,
-                )
+        async with aclosing(self.stream(request)) as events:
+            async for event in events:
+                if isinstance(event, TextDelta):
+                    parts.append(event.text)
+                elif isinstance(event, UsageReport):
+                    usage = event
+                elif isinstance(event, ProviderError):
+                    code = "LLM_UNAVAILABLE" if event.retryable else "LLM_FAILED"
+                    raise LLMError(code, f"{event.provider}: {event.message}")
+                else:
+                    return LLMResult(
+                        text="".join(parts),
+                        stop_reason=event.stop_reason,
+                        provider=event.provider or "",
+                        model=event.model or "",
+                        input_tokens=usage.input_tokens,
+                        output_tokens=usage.output_tokens,
+                    )
         raise LLMError("LLM_FAILED", "The model stream ended without completing.")
 
     def _check_options(self, request: LLMRequest) -> None:
