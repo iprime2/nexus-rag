@@ -33,3 +33,20 @@ This is the "G" in RAG (retrieval-augmented generation), where hallucination hap
 |---|---|---|---|
 | Q23 | Only S1–S5 sent; the answer cites `[S7]`: what to do, and why count it? | S7 is probably hallucinated; check it against the database, then cite | **Partly.** Right that S7 is a made-up citation. Correction: the server checks its **own map of what it sent for this request** (S1–S5), not the database: S7 isn't there, so the marker is **dropped**. Missed why to **count** it: the count (`nexus_invalid_citations_total`) is a cheap hallucination signal. If it rises after a prompt or model change, answer quality dropped; EV and alerts can watch it |
 | Q24 | Why `S1, S2…` instead of real chunk UUIDs? | Short IDs make the private map possible | **Partly.** The map is keyed by short IDs, but the main reasons: (1) models copy long random strings badly: one changed character points at nothing, or at a different real chunk; (2) a short ID is trivial to validate (only S1–Sn exist); (3) cheaper: a UUID is ~20+ tokens per citation; (4) internal IDs never reach the model. The rule: model-written IDs are never trusted to point at real data |
+
+## Embeddings vs the answer model (owner's question, 2026-12-22)
+The answer LLM never sees a vector: vectors are used only for search (embed the question → Qdrant → chunk IDs), then Postgres turns the IDs back into **text**, and the text goes into the prompt. So OpenAI embeddings + a Claude answer model work together.
+
+| You change… | What breaks | Cost |
+|---|---|---|
+| The answer LLM | Nothing | A config change |
+| The embedding model | Every stored vector (question and documents must be embedded by the **same** model) | Re-embed all documents |
+
+Anthropic has no embeddings API (its docs point to a partner, Voyage AI), so embeddings stay on OpenAI.
+
+## Decisions
+| # | Decision | Choice | Why |
+|---|---|---|---|
+| GD1 | Answer LLM | **Claude**, default model `claude-opus-5-6`; model set by `NEXUS_LLM_MODEL` | Owner choice (2026-12-22). Opus 5.6 needs the account on 30-day data retention |
+| GD1a | Provider must be switchable | `NEXUS_LLM_PROVIDER` picks the adapter; no code change to switch | Owner requirement (2026-12-22): switch later to OpenAI or a free provider |
+| — | Fake LLM | Kept for tests and CI, never in production | Tests must be free, repeatable and able to fail on demand (429, timeout, invented `[S9]`) |
