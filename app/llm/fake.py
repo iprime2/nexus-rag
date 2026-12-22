@@ -6,7 +6,7 @@ free and needs no key: every automated test uses it (GD3).
 """
 
 import asyncio
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncGenerator, Sequence
 from dataclasses import dataclass
 
 from app.llm.models import (
@@ -50,7 +50,7 @@ class FakeLLM:
         self.requests: list[LLMRequest] = []
         self.closed = False
 
-    async def stream(self, request: LLMRequest) -> AsyncIterator[LLMEvent]:
+    async def stream(self, request: LLMRequest) -> AsyncGenerator[LLMEvent]:
         self.requests.append(request)
         try:
             for item in self.script:

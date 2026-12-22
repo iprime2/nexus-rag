@@ -11,7 +11,7 @@
 * ``max_retries=0``: only the chain decides about retries and fallback.
 """
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from typing import Self
 
 import anthropic
@@ -78,7 +78,7 @@ class AnthropicProvider:
         )
         return cls(client, model)
 
-    async def stream(self, request: LLMRequest) -> AsyncIterator[LLMEvent]:
+    async def stream(self, request: LLMRequest) -> AsyncGenerator[LLMEvent]:
         try:
             stream = await self._open(request)
         except STATUS_ERRORS as error:

@@ -8,7 +8,7 @@ The SDK never retries (``max_retries=0``): the chain is the only layer that
 decides what a failure means, as with embeddings (V1, Q16).
 """
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from dataclasses import dataclass
 from typing import Literal, Self
 
@@ -87,7 +87,7 @@ class OpenAICompatibleProvider:
         )
         return cls(client, preset, model)
 
-    async def stream(self, request: LLMRequest) -> AsyncIterator[LLMEvent]:
+    async def stream(self, request: LLMRequest) -> AsyncGenerator[LLMEvent]:
         by_field = self.preset.max_tokens_field == "max_tokens"
         try:
             stream = await self.client.chat.completions.create(

@@ -14,7 +14,7 @@ Rules, each one tested in tests/unit/llm/test_chain.py:
 """
 
 import asyncio
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncGenerator, Sequence
 from dataclasses import dataclass
 
 import structlog
@@ -50,7 +50,7 @@ class LLMClient:
         self.providers = list(providers)
         self.timeouts = timeouts
 
-    async def stream(self, request: LLMRequest) -> AsyncIterator[LLMEvent]:
+    async def stream(self, request: LLMRequest) -> AsyncGenerator[LLMEvent]:
         self._check_options(request)
         loop = asyncio.get_running_loop()
         started = loop.time()
@@ -102,7 +102,7 @@ class LLMClient:
                         return
                     yield event
             finally:
-                await events.aclose()  # type: ignore[attr-defined]  # async generators have it
+                await events.aclose()
 
         yield last_error or ProviderError(message="No provider was tried.", retryable=True)
 
