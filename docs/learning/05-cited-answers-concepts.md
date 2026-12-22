@@ -28,6 +28,27 @@ This is the "G" in RAG (retrieval-augmented generation), where hallucination hap
 
 **Honest limit:** the prompt reduces injection; it doesn't prevent it. Safety comes from the model being able to do nothing but write text from chunks this tenant may already see. Authorization is in code (W4), never in the prompt.
 
+## CA2: the LLM provider and the fake LLM (2026-12-22)
+**Scenario:** the answer service must call a model. **Naive approach:** call the vendor SDK directly inside the answer code.
+
+| What breaks | Why |
+|---|---|
+| Tests need a real key | They cost money, run slowly, and answer differently each run |
+| Failures can't be tested | You can't make a real provider return a 429 or a timeout on demand |
+| Switching vendor is painful | Every caller changes |
+| Provider differences hide | Claude rejects `temperature`; code that silently drops it lies about what ran |
+| No timeout | A hung provider keeps the user's request open forever |
+
+**The fix (ADR-0007 + Amendment 1):**
+- `LLMProvider` interface: `generate()` (whole answer) and `stream()` (events `TextDelta`, `UsageReport`, `Completed`, `ProviderError`).
+- `ProviderCapabilities`: each adapter says what it supports; an unsupported option is **rejected**, never dropped.
+- Adapters: `anthropic` (own SDK) and one OpenAI-compatible adapter with presets `gemini`, `deepseek`, `openai`, plus `openai_compatible`.
+- Fake LLM: scripted answers, delays, 429s, timeouts, invented citations. Free, fast, repeatable.
+- Timeouts: connect 5 s, first token 20 s, total 120 s.
+- Fallback chain Gemini → Claude → DeepSeek: only before the first token, only on 429/5xx/timeout, one 30 s budget.
+
+**NestJS analogy:** an interface token (`{ provide: LLM_PROVIDER, useClass: GeminiProvider }`); tests use `useClass: FakeLLM`. The answer service never knows which one it got.
+
 ## Check-question results (honest record)
 | # | Question | Owner's answer | Result |
 |---|---|---|---|
