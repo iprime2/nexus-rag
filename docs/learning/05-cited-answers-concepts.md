@@ -49,4 +49,5 @@ Anthropic has no embeddings API (its docs point to a partner, Voyage AI), so emb
 |---|---|---|---|
 | GD1 | Answer LLM | **Claude**, default model `claude-opus-5-6`; model set by `NEXUS_LLM_MODEL` | Owner choice (2026-12-22). Opus 5.6 needs the account on 30-day data retention |
 | GD1a | Provider must be switchable | `NEXUS_LLM_PROVIDER` picks the adapter; no code change to switch | Owner requirement (2026-12-22): switch later to OpenAI or a free provider |
+| GD2 | How the provider switches | Three values of `NEXUS_LLM_PROVIDER`: `anthropic` (official `anthropic` SDK), `openai_compatible` + `NEXUS_LLM_BASE_URL` (the `openai` SDK; covers OpenAI, DeepSeek, Ollama, OpenRouter, Groq), `fake` (tests only; production refuses it, like VD7). Each adapter declares its capabilities; unsupported options are rejected, never dropped | Owner approved (2026-12-22). Two adapters cover every vendor; Claude keeps its own for thinking effort and refusals. Lets EV compare models by changing one setting |
 | — | Fake LLM | Kept for tests and CI, never in production | Tests must be free, repeatable and able to fail on demand (429, timeout, invented `[S9]`) |
