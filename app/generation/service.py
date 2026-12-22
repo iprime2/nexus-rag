@@ -4,8 +4,12 @@ Two phases, so the streaming path (S6) reuses everything but the middle:
 
 * ``prepare``: the question becomes an assembled prompt, or "insufficient
   evidence" with no LLM call.
-* ``answer``: the JSON path. Calls the model, collects the text, then checks
-  the citations against this request's source map.
+* ``complete``: the JSON path. Calls the model, collects the text, then
+  checks the citations against this request's source map.
+
+``answer`` runs both. The API runs them separately and releases its database
+connection in between: the model can take up to two minutes, and a pooled
+connection must not sit idle in a transaction that long.
 
 Every failure is an ``AnswerError`` with a stable code; an outage is never
 turned into "insufficient evidence" (the W4 rule: an outage is not [] ).
@@ -135,7 +139,11 @@ class AnswerService:
         return Prepared(outcome, started, _ms(loop.time() - started))
 
     async def answer(self, tenant: TenantContext, question: str, *, top_k: int = 5) -> Answer:
-        prepared = await self.prepare(tenant, question, top_k=top_k)
+        """Both phases at once (the CLI). The API calls them separately, to
+        release its database connection before waiting on the model."""
+        return await self.complete(tenant, await self.prepare(tenant, question, top_k=top_k))
+
+    async def complete(self, tenant: TenantContext, prepared: Prepared) -> Answer:
         loop = asyncio.get_running_loop()
         prompt = prepared.outcome
         if isinstance(prompt, InsufficientEvidence):
