@@ -75,6 +75,28 @@ Also: `Cache-Control: no-cache` and `X-Accel-Buffering: no` stop proxy buffering
 
 **Why not WebSockets:** the flow is one-way, SSE is plain HTTP through any proxy, and the server keeps no connection state. **NestJS analogy:** `@Sse()` returning an `Observable<MessageEvent>`; in FastAPI, a `StreamingResponse` over an async generator.
 
+## CA3 part 2: tracing LLM calls with Langfuse (2026-12-22)
+**Scenario:** a week later a user reports "the bot said every 100 hours, but the manual says 50". **Naive approach 1:** app logs only ("query answered in 2.6 s"): you can't see which chunks came back, the prompt, the model or the raw answer. **Naive approach 2:** log full prompts in app logs: huge logs, customer text copied into every log store, no per-request view, no cost totals.
+
+**The fix:** one Langfuse **trace** per query, with a **span** per step:
+
+| Span | What it records |
+|---|---|
+| Embed question | Model, tokens, time |
+| Search | Chunk IDs and scores, top-k |
+| Assemble prompt | Source map S1…Sn, passages dropped by the token budget |
+| Generation | Provider and model, fallback attempts, prompt, raw output, TTFT, tokens, cost |
+| Citation check | Valid and invalid citations, uncited flag |
+
+The trace is tagged with `request_id` and `tenant_id`; EV later attaches scores to the same traces.
+
+**Rules:**
+- **Fail open, off the hot path:** traces are sent in the background in batches; if Langfuse is down, answers still work and only the trace is lost.
+- Traces contain **customer text**: where Langfuse runs is a data decision, deleting a tenant's data includes its traces, and retention is set on purpose.
+- Never put secrets in a trace.
+
+**NestJS analogy:** like an APM interceptor (Datadog, OpenTelemetry) that records spans, but LLM-aware: prompts, outputs, tokens and cost.
+
 ## Check-question results (honest record)
 | # | Question | Owner's answer | Result |
 |---|---|---|---|
