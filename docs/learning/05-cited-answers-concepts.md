@@ -50,4 +50,21 @@ Anthropic has no embeddings API (its docs point to a partner, Voyage AI), so emb
 | GD1 | Answer LLM | **Claude**, default model `claude-opus-5-6`; model set by `NEXUS_LLM_MODEL` | Owner choice (2026-12-22). Opus 5.6 needs the account on 30-day data retention |
 | GD1a | Provider must be switchable | `NEXUS_LLM_PROVIDER` picks the adapter; no code change to switch | Owner requirement (2026-12-22): switch later to OpenAI or a free provider |
 | GD2 | How the provider switches | Three values of `NEXUS_LLM_PROVIDER`: `anthropic` (official `anthropic` SDK), `openai_compatible` + `NEXUS_LLM_BASE_URL` (the `openai` SDK; covers OpenAI, DeepSeek, Ollama, OpenRouter, Groq), `fake` (tests only; production refuses it, like VD7). Each adapter declares its capabilities; unsupported options are rejected, never dropped | Owner approved (2026-12-22). Two adapters cover every vendor; Claude keeps its own for thinking effort and refusals. Lets EV compare models by changing one setting |
+| GD2 (amended) | Provider names | `NEXUS_LLM_PROVIDER` = `anthropic` · `openai` · `deepseek` · `openai_compatible` · `fake`. `openai` and `deepseek` are presets of the OpenAI-compatible adapter (known address, their own key setting); `openai_compatible` takes `NEXUS_LLM_BASE_URL` for any other vendor (Gemini, Groq, OpenRouter, Ollama) | Owner request (2026-12-22). Presets avoid typing base URLs for the common vendors; one adapter still covers them all |
 | — | Fake LLM | Kept for tests and CI, never in production | Tests must be free, repeatable and able to fail on demand (429, timeout, invented `[S9]`) |
+
+## Free models for development (checked 2026-12-22; free tiers change often, so recheck before relying on a number)
+| Use | Provider | Why |
+|---|---|---|
+| Automated tests and CI | `fake` | No network, no key, same result every run, fails on demand |
+| Manual tries and EV comparisons | A free tier through `openai_compatible` | Costs nothing; quality is good enough to see the pipeline work |
+| Production | Claude (paid, GD1) | Best citation-following; paid tiers don't train on our data |
+
+| Free option | Limits (third-party reports) | Catch |
+|---|---|---|
+| Google Gemini API free tier (OpenAI-compatible endpoint) | Per project, shown in AI Studio; reported 5–15 requests a minute | Free-tier content **is used to improve Google's products** (Google pricing page): sample documents only |
+| Groq free plan (open models such as gpt-oss-120b) | Reported ~30 requests a minute, ~1,000 a day per model | Limits per model; read its data terms |
+| OpenRouter `:free` models | 20 a minute, 50 a day (1,000 a day after a $10 credit purchase) | Free models rotate; failed calls may count |
+| Ollama on your own machine | None (your hardware) | Needs a decent computer; small models cite less reliably; fully private |
+
+**Rule:** never send real customer documents to a free tier whose terms allow training on the data.
