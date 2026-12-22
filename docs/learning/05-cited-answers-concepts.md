@@ -49,6 +49,32 @@ This is the "G" in RAG (retrieval-augmented generation), where hallucination hap
 
 **NestJS analogy:** an interface token (`{ provide: LLM_PROVIDER, useClass: GeminiProvider }`); tests use `useClass: FakeLLM`. The answer service never knows which one it got.
 
+## CA3 part 1: streaming the answer with SSE (2026-12-22)
+**Scenario:** Gemini needs ~8 s to write a 300-token answer. **Naive approach:** wait for the whole answer, then return JSON.
+
+| What breaks | Why |
+|---|---|
+| The user stares at a spinner for 8 s | People judge speed by the **first word** (TTFT), not the last |
+| Long silent requests get cut | Load balancers and proxies close connections that send nothing for a while |
+| Tokens arrive in one burst | A proxy that buffers the response holds every token until the end |
+| The user leaves, we keep paying | Without cancelling, the model keeps generating tokens nobody reads |
+
+**The fix:** `POST /v1/query` with `Accept: text/event-stream` returns **SSE**, one-way server → client over plain HTTP (`docs/api-specification.md` §4).
+
+| Event | When | Why there |
+|---|---|---|
+| `meta` | First | Conversation and message IDs, degraded features |
+| `sources` | Before any token | The UI can show S1…Sn while the answer is written |
+| `token` | Many | Each piece of text as the model writes it |
+| `citations` | After the last token | The citation check needs the **complete** answer |
+| `done` | Last | Usage and timings |
+| `error` | Instead of `citations`/`done` | Problem object, then the stream closes; partial text is marked incomplete |
+| `: ping` | Every 15 s | A comment line, ignored by clients, keeps proxies from closing an idle connection |
+
+Also: `Cache-Control: no-cache` and `X-Accel-Buffering: no` stop proxy buffering; a client disconnect cancels the LLM call; the model's text is shown as text, never as HTML.
+
+**Why not WebSockets:** the flow is one-way, SSE is plain HTTP through any proxy, and the server keeps no connection state. **NestJS analogy:** `@Sse()` returning an `Observable<MessageEvent>`; in FastAPI, a `StreamingResponse` over an async generator.
+
 ## Check-question results (honest record)
 | # | Question | Owner's answer | Result |
 |---|---|---|---|
