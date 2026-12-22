@@ -1,6 +1,6 @@
 # W5 cited answers spec (prompt assembly and citation parsing)
 
-- **Status:** Draft, waiting for the owner's approval (2026-12-22)
+- **Status:** Approved by the owner (2026-12-22)
 - **Authorship:** the **owner** specified τ as a setting starting at 0.30 (A2), keeping the highest-scoring duplicate (A3), part of the system prompt rules (A7: answer only from the sources, don't invent, say so when the answer is missing), the accepted citation forms (B2, from Claude's recommendation), one entry per cited source (B4) and order of first appearance (B6). At the owner's request Claude gave the **full answers** for A1, A2 (what is returned), A4, A5, A6, the rest of A7, B1, B3, B5 and all test cases (speed rule). Claude wrote the text. See [ownership.md](../learning/ownership.md).
 - **Code (planned):** `app/generation/` · **Tests (planned):** `tests/unit/generation/`
 - **Lessons and decisions:** [05-cited-answers-concepts.md](../learning/05-cited-answers-concepts.md) (CA1–CA3, Q23–Q31, GD1–GD4a)
@@ -19,7 +19,7 @@
 
 Steps, in order:
 1. **Evidence gate (A2):** if there are no results, or the best score is below τ, return *insufficient evidence*: `insufficient_evidence: true`, the fixed text "The available documents don't contain enough information to answer this question.", no citations, **no LLM call**. The SSE stream sends `meta`, `sources` (empty), the text as one `token`, `citations` (empty, `insufficient_evidence: true`), `done`. The trace records the reason `evidence_gate`.
-2. **Deduplicate (A3):** results with the same `content_hash` keep only the highest-scoring one.
+2. **Deduplicate (A3):** results with the same `content_hash` keep only the highest-scoring one. Chunks have no stored hash column, so `content_hash` is the SHA-256 of the chunk text, computed here (same text, same hash; no schema change).
 3. **Merge neighbours (A4):** results from the same `version_id` with consecutive `chunk_index` (4, 5, 6…) become one passage: each chunk's text once, with the overlap between neighbours removed (the longest end of chunk *i* that equals the start of chunk *i+1*); if no overlap is found, join with a blank line and lose nothing. The passage's score is the **highest** of its chunks, its pages the sorted union, its `chunk_ids` in order. Merging stops before a passage would exceed the token budget.
 4. **Order:** by score, best first.
 5. **Token budget (A5):** add passages in order while the total stays ≤ the budget. **Never cut a passage:** one that doesn't fit is dropped whole, recorded as dropped, and the next one is tried. At startup the app refuses a budget smaller than one chunk's maximum size, so the best passage always fits.
@@ -41,7 +41,7 @@ Runs once the answer is **complete**. **In:** the answer text and the source map
 5. **Uncited:** if no valid citation is left and the answer isn't insufficient evidence, `uncited: true`. The answer is still returned, flagged.
 
 ## 4. Out of scope
-- Quote verification (the non-streaming structured-output path in `retrieval-workflow.md` §11): moves to EV, where its value can be measured. **Pending the owner's yes.**
+- Quote verification (the non-streaming structured-output path in `retrieval-workflow.md` §11): moves to EV, where its value can be measured (owner approved, 2026-12-22).
 - Keyword search and reranking (H4); conversation history.
 
 ## 5. Test cases
@@ -61,3 +61,26 @@ Runs once the answer is **complete**. **In:** the answer text and the source map
 4. "Inspect every 50 hours." → `uncited` true.
 5. "Rule [S9]." → no citations; invalid 1; `uncited` true.
 6. "[s1] [S01] [S0]" → not markers: no citations, invalid 0, `uncited` true.
+
+## 6. Build plan (proposed 2026-12-22, waiting for the owner's approval)
+Two PRs. Every slice starts with its failing tests.
+
+**W5a, this PR: answers with citations**
+| Slice | What | Tests |
+|---|---|---|
+| S1 | `app/generation/assembly.py`: Part A | Part A cases 1–7 |
+| S2 | `app/generation/citations.py`: Part B | Part B cases 1–6 |
+| S3 | `app/llm/`: provider interface, events, capabilities, fake LLM, OpenAI-compatible adapter with presets `gemini` · `deepseek` · `openai` · `openai_compatible`, `anthropic` adapter (**new dependency `anthropic`**, ADR-0007), factory, settings, fallback chain (before the first token, 429/5xx/timeout only, 30 s budget); production refuses `fake` | Adapter tests with the SDK stubbed; fallback order, budget, no fallback after a token or on a 400 |
+| S4 | `app/generation/service.py`: embed → search → gate → assemble → generate → parse | Integration tests with the fake LLM: happy path, gate, provider down → 503 |
+| S5 | CLI `ask` and `POST /v1/query` (JSON). W5 accepts `question` and `retrieval.top_k`; other request fields return 422 "not supported yet" | API tests: tenant isolation, 401, 422, 503 |
+
+**W5b, next PR: streaming and tracing**
+| Slice | What |
+|---|---|
+| S6 | SSE on `POST /v1/query`: events, `: ping` every 15 s, cancel on disconnect, hold back `INSUFFICIENT_EVIDENCE`, no-buffering headers; fix the "reconnects natively" wording in `api-specification.md` |
+| S7 | Langfuse tracing (**new dependency `langfuse`**): `NEXUS_LANGFUSE_ENABLED`, `NEXUS_LANGFUSE_CAPTURE_TEXT`, fail-open bounded buffer, `tenant_id` and `request_id` tags |
+| S8 | Hand-run `live` smoke test (skipped in CI), learning notes, ownership, PROJECT_STATUS |
+
+**Token counting:** reuse the existing `TiktokenCounter` (`cl100k_base`). Gemini and Claude count a little differently, but the 6,000 budget is for cost and focus, far below any model's context window, so an approximate count is safe; no new dependency.
+**Model setting:** `NEXUS_LLM_MODEL` has no default and is required unless the provider is `fake`; the owner picks the Gemini model before the smoke test.
+**Known limit:** NexusRAG has no tenant-deletion feature yet; when it is built, it must also delete that tenant's Langfuse traces (Q31).
