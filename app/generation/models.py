@@ -60,3 +60,31 @@ class InsufficientEvidence:
 
     reason: Literal["no_results", "below_threshold"]
     best_score: float | None
+
+
+@dataclass(frozen=True, slots=True)
+class Citation:
+    """A resolved ``[S#]``: what the user sees as the source (spec B4)."""
+
+    source_id: str
+    document_id: uuid.UUID
+    version_id: uuid.UUID
+    chunk_ids: tuple[uuid.UUID, ...]
+    title: str | None
+    page_start: int
+    page_end: int
+
+
+@dataclass(frozen=True, slots=True)
+class ParsedAnswer:
+    """Part B's output (spec §3).
+
+    ``answer`` is the text to return as JSON: invalid markers removed, or the
+    fixed message when the model said the sources don't answer the question.
+    """
+
+    answer: str
+    citations: tuple[Citation, ...]
+    invalid_citations_removed: int
+    insufficient_evidence: bool
+    uncited: bool
