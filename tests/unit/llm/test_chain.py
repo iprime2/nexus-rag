@@ -84,8 +84,18 @@ async def test_a_failure_after_the_first_token_is_passed_on_without_fallback() -
     events = await collect(LLMClient([primary, backup], FAST))
 
     assert texts(events) == "Half a sent"  # tokens can't be taken back (Q26)
-    assert isinstance(events[-1], ProviderError) and events[-1].retryable is False
+    # The flag stays true: "no fallback" is the chain's rule, not the error's.
+    # A client that asks again can get a whole answer (R3).
+    assert events[-1] == failure(503, retryable=True).attributed("gemini", "fake-model")
     assert backup.requests == []
+
+
+async def test_a_non_retryable_failure_after_the_first_token_stays_non_retryable() -> None:
+    primary = FakeLLM([TextDelta("Half"), failure(400, retryable=False)], name="gemini")
+
+    events = await collect(LLMClient([primary], FAST))
+
+    assert isinstance(events[-1], ProviderError) and events[-1].retryable is False
 
 
 async def test_a_slow_first_token_times_out_and_falls_back() -> None:
@@ -131,7 +141,8 @@ async def test_the_total_timeout_stops_a_stream_that_never_ends() -> None:
     events = await collect(LLMClient([primary], timeouts))
 
     assert texts(events) == "Start"
-    assert isinstance(events[-1], ProviderError) and events[-1].retryable is False
+    # A timeout is retryable, as it is before the first token.
+    assert isinstance(events[-1], ProviderError) and events[-1].retryable is True
     assert primary.closed
 
 

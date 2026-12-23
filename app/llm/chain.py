@@ -3,7 +3,9 @@
 Rules, each one tested in tests/unit/llm/test_chain.py:
 
 * Fall back only **before the first token**: sent tokens can't be taken back,
-  and a second model would mix two answers (Q26).
+  and a second model would mix two answers (Q26). A failure after it is
+  passed on as it is: "no fallback" is the chain's rule, and ``retryable``
+  still tells the caller whether asking again can work.
 * Only on a **retryable** failure (429, 5xx, timeout, lost connection),
   never on a 400: the next provider would reject the same request.
 * One **budget for the whole chain** before the first token (30 s by
@@ -88,8 +90,10 @@ class LLMClient:
                     if isinstance(event, ProviderError):
                         error = event.attributed(provider.name, provider.model)
                         if sent_text:
-                            # Too late for another model: pass the failure on, final.
-                            yield _final(error)
+                            # Too late for another model: pass the failure on and stop.
+                            # ``retryable`` keeps its meaning for the caller: asking
+                            # again from the start can work (R3).
+                            yield error
                             return
                         if not error.retryable:
                             yield error
@@ -141,13 +145,3 @@ class LLMClient:
                         "LLM_UNSUPPORTED_OPTION",
                         f"{provider.name} ({provider.model}) does not accept temperature.",
                     )
-
-
-def _final(error: ProviderError) -> ProviderError:
-    return ProviderError(
-        message=error.message,
-        retryable=False,
-        status=error.status,
-        provider=error.provider,
-        model=error.model,
-    )

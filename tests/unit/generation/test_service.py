@@ -214,6 +214,13 @@ async def test_a_truncated_answer_is_marked_degraded() -> None:
         ([ProviderError("HTTP 503", retryable=True, status=503)], "LLM_UNAVAILABLE"),
         ([ProviderError("HTTP 400", retryable=False, status=400)], "LLM_FAILED"),
         ([Pause(5)], "LLM_UNAVAILABLE"),  # no first token in time
+        # R3: the connection drops mid-answer. The JSON client received nothing,
+        # so asking again can work: 503, not 502.
+        (
+            [TextDelta("Inspect every"), ProviderError("connection lost", retryable=True)],
+            "LLM_UNAVAILABLE",
+        ),
+        ([TextDelta("Inspect"), ProviderError("HTTP 400", retryable=False)], "LLM_FAILED"),
         (answer_events("Partial", stop="refusal"), "LLM_REFUSED"),
     ],
 )
