@@ -35,7 +35,7 @@ _Baseline set 2026-11-25 (mentor review): 32 modules, 0 owner-written. Owner con
 | `core/readiness.py` | Concurrent dependency checks with timeouts; Qdrant ready only if the alias exists (W4) | #8 (1.6), W4 | Claude | — | not yet |
 | `core/redis.py` | Redis client factory | #8 (1.6) | Claude | — | not yet |
 | `core/tenancy.py` | `TenantContext` | #10 (2.1) | Claude | — | not yet |
-| `cli.py` | Operator CLI: tenants, keys, `extract`, `ingest` (now indexes, W4), `search` (tenant from an API key at a hidden prompt, W4), `check-golden-set` | #10 (2.1), #12 (W1), #17, W2b, W4 | Claude | — | not yet |
+| `cli.py` | Operator CLI: tenants, keys, `extract`, `ingest` (now indexes, W4), `search` (tenant from an API key at a hidden prompt, W4), `ask` (W5), `check-golden-set` | #10 (2.1), #12 (W1), #17, W2b, W4, W5 | Claude | — | not yet |
 
 ## Auth (`app/auth/`)
 
@@ -102,6 +102,22 @@ _Baseline set 2026-11-25 (mentor review): 32 modules, 0 owner-written. Owner con
 | `retrieval/chunks.py` | `PostgresChunkReader`: one SELECT, tenant in the `WHERE` clause, visibility facts | W4 | Claude | as above | not yet |
 | `retrieval/models.py` | `SearchResult`, `ChunkRow`, `ChunkReader`, `SearchError`, `MAX_TOP_K` | W4 | Claude | as above | not yet |
 
+## Generation and LLM (`app/generation/`, `app/llm/`, W5a)
+
+| Module | What it does | Introduced | Implemented by | Owner's role | Can explain |
+|---|---|---|---|---|---|
+| `generation/assembly.py` | Evidence gate → dedupe (SHA-256) → merge neighbours → sort → token budget → `S#` labels; `</source>` neutralised | W5 (S1) | Claude | **spec partly written by the owner** (2026-12-22): evidence threshold τ (A2), the A3 rule, part of A7, B2, B4 and B6; Claude gave the full answers for the rest at the owner's request (speed rule); decisions GD1–GD4a chosen; lessons CA1–CA3 with Q23–Q31 recorded in `05-cited-answers-concepts.md`; spec text, code and tests by Claude; review gate 2026-12-23: R1–R3 ❌ answers given (R3 found the mid-answer 502, owner chose option B: a retryable 503); **defense** 2026-12-23: D1–D3 ❌ answers given at the owner's request | not yet (answers were given) |
+| `generation/citations.py` | Parse `[S#]` markers against this request's source map; drop unknown IDs; dedupe the list; `uncited` flag | W5 (S2) | Claude | as above | not yet |
+| `generation/models.py` | Assembly settings, `SourceRef`, `AssembledPrompt`, `Citation`, `ParsedAnswer` | W5 (S1–S2) | Claude | as above | not yet |
+| `generation/service.py` | `prepare` (validate, embed, search, assemble) and `complete` (model, citation check, degraded flags, timings); error codes | W5 (S4–S5) | Claude | as above | not yet |
+| `llm/prompts.py` | System prompt (4 rules), `INSUFFICIENT_EVIDENCE` signal, prompt version | W5 (S1) | Claude | as above | not yet |
+| `llm/chain.py` | Fallback chain: before the first token, retryable errors only, 30 s budget, per-event deadlines, closes the provider stream | W5 (S3), R3 | Claude | as above; R3 option B chosen by the owner | not yet |
+| `llm/models.py`, `provider.py`, `errors.py` | Events, capabilities, `LLMProvider` interface, HTTP-status → retryable | W5 (S3) | Claude | as above (GD2) | not yet |
+| `llm/openai_compatible.py`, `anthropic_provider.py` | Gemini / DeepSeek / OpenAI presets; Claude adapter with server-side refusal fallback | W5 (S3) | Claude | as above (GD1, GD3) | not yet |
+| `llm/fake.py`, `factory.py` | Scriptable fake model; settings → provider chain | W5 (S3) | Claude | as above | not yet |
+| `api/routes/query.py`, `api/schemas/query.py` | `POST /v1/query` (JSON): refuses unbuilt fields (422) and streaming (406), releases the DB connection before the model | W5 (S5) | Claude | as above | not yet |
+| `api/dependencies/providers.py` | Lazy token counter, embedding provider and LLM client; the answer service per request | W5 (S5) | Claude | as above | not yet |
+
 ## Evaluation (`app/evaluation/`)
 
 | Module | What it does | Introduced | Implemented by | Owner's role | Can explain |
@@ -127,5 +143,5 @@ _Baseline set 2026-11-25 (mentor review): 32 modules, 0 owner-written. Owner con
 |---|---|
 | Owner can explain (`yes`) | 1 function (`retry_dead_letter`) |
 | `partly` | 6 rows (H1 upload route and `ingest_upload`; W3 batcher, provider and types; W4 `retrieval/search.py`) |
-| `not yet` | 55 rows |
-| Owner-specified or owner-designed | 2 functions; W4 search spec **written by the owner** (with C2 and C4 answers and tests 2–3 given by Claude); W2 chunker spec *decisions chosen* by the owner from recommendations (not owner-written) |
+| `not yet` | 66 rows |
+| Owner-specified or owner-designed | 2 functions; W5 spec **partly written by the owner** (τ, A3, part of A7, B2, B4, B6; the rest given by Claude); W4 search spec **written by the owner** (with C2 and C4 answers and tests 2–3 given by Claude); W2 chunker spec *decisions chosen* by the owner from recommendations (not owner-written) |

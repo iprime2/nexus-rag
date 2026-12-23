@@ -22,6 +22,9 @@ See `docs/PROJECT_STATUS.md` and [ADR-0014](../adr/0014-revised-v1-schedule.md) 
 | GD1… | W5 generation decisions | Decisions about the answer LLM: GD1 which provider and model, GD1a switchable provider, GD2 two adapters (`anthropic`, `openai_compatible`) plus the fake, GD3 Gemini preset, fallback chain of at most 3 within 30 s, fake for automated tests, GD4 Langfuse Cloud in dev and production, GD4a on/off and capture-text switches (see `05-cited-answers-concepts.md`) |
 | Evidence gate | — | A check before the LLM call: if the best search score is too low, answer "insufficient evidence" without calling the model |
 | Source label (`S#`) | — | Short ID (`S1`, `S2`…) given to each passage in the prompt; the server maps it back to document, version, chunks and pages. Model-written IDs are never trusted |
+| Uncited answer | — | An answer with no valid `[S#]` citation left after the check; returned, but flagged (`uncited: true`) and logged |
+| Degraded | — | The answer succeeded in a weaker way, listed in `degraded`: `llm_fallback` (a backup model answered) or `answer_truncated` (hit the output token limit) |
+| Fallback chain | — | Primary model, then up to two backups (Gemini → Claude → DeepSeek), tried only before the first token and only on retryable errors |
 | VD1–VD7 | W4 decisions 1–7 | Qdrant client, where indexing runs, collection setup, old-version cleanup (VD1–VD4); then, during the S5 build: two transactions around embedding, `FAILED` on error so re-uploading retries, provider chosen by `NEXUS_EMBEDDING_PROVIDER` (VD5–VD7, asked in chat as E1–E3). See `04-vector-search-concepts.md` |
 | U1–U6 | H1 upload decisions 1–6 | Upload format, type mismatch, duplicate response, 404 for other tenants, failed upload → 422, parsing in a child process (see `02-ingestion-concepts.md` → H1) |
 | P1–P3 | H1 plan decisions 1–3 | No re-processing of duplicates, the limit numbers, pinned SeaweedFS for local tests |
@@ -78,6 +81,9 @@ See `docs/PROJECT_STATUS.md` and [ADR-0014](../adr/0014-revised-v1-schedule.md) 
 ## Engineering terms
 | Term | Stands for | Meaning |
 |---|---|---|
+| `aclosing` | async close | `contextlib.aclosing`: closes an async generator when a loop exits early, so a provider's HTTP stream is cancelled at once, not left to the garbage collector |
+| Retryable (error) | — | A failure where the same request can work later (429, 5xx, timeout, dropped connection) → 503; a non-retryable one (400) → 502 |
+| R1–R3 / D1–D3 | Review / Defense questions | The review-gate and "Defend the PR" questions asked for each step |
 | Protocol | — | Python's interface type (`typing.Protocol`): any class with the right methods fits, like a TypeScript interface. `TokenCounter` is one |
 | Pure function | — | Output depends only on its inputs; no database, network, clock or randomness. Easy to test and safe to retry |
 | Invariant / property test | — | A rule that must hold for *every* input (e.g. "every chunk ≤ 500 tokens"), tested on varied inputs instead of one exact expected output |
