@@ -15,6 +15,7 @@ from app.llm.models import (
     LLMRequest,
     ProviderCapabilities,
     TextDelta,
+    ThinkingLevel,
     UsageReport,
 )
 
@@ -47,6 +48,7 @@ class FakeLLM:
         self.name = name
         self.model = model
         self.capabilities = capabilities or ProviderCapabilities()
+        self.thinking_level: ThinkingLevel | None = None
         self.requests: list[LLMRequest] = []
         self.closed = False
 

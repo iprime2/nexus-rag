@@ -22,6 +22,7 @@ from app.llm.models import (
     LLMRequest,
     ProviderCapabilities,
     TextDelta,
+    ThinkingLevel,
     UsageReport,
 )
 
@@ -58,12 +59,19 @@ PRESETS: dict[str, Preset] = {
 
 
 class OpenAICompatibleProvider:
-    def __init__(self, client: openai.AsyncOpenAI, preset: Preset, model: str) -> None:
+    def __init__(
+        self,
+        client: openai.AsyncOpenAI,
+        preset: Preset,
+        model: str,
+        thinking_level: ThinkingLevel | None = None,
+    ) -> None:
         self.client = client
         self.preset = preset
         self.name = preset.name
         self.model = model
         self.capabilities = preset.capabilities
+        self.thinking_level = thinking_level
 
     @classmethod
     def create(
@@ -75,6 +83,7 @@ class OpenAICompatibleProvider:
         base_url: str | None,
         connect_timeout: float,
         read_timeout: float,
+        thinking_level: ThinkingLevel | None = None,
         http_client: openai.DefaultAsyncHttpxClient | None = None,
     ) -> Self:
         client = openai.AsyncOpenAI(
@@ -85,7 +94,7 @@ class OpenAICompatibleProvider:
             timeout=httpx.Timeout(read_timeout, connect=connect_timeout),
             http_client=http_client,
         )
-        return cls(client, preset, model)
+        return cls(client, preset, model, thinking_level)
 
     async def stream(self, request: LLMRequest) -> AsyncGenerator[LLMEvent]:
         by_field = self.preset.max_tokens_field == "max_tokens"
@@ -100,6 +109,7 @@ class OpenAICompatibleProvider:
                 stream_options={"include_usage": True},
                 max_tokens=request.max_output_tokens if by_field else openai.omit,
                 max_completion_tokens=openai.omit if by_field else request.max_output_tokens,
+                reasoning_effort=self.thinking_level or openai.omit,
                 temperature=openai.omit if request.temperature is None else request.temperature,
             )
         except STATUS_ERRORS as error:
@@ -114,9 +124,12 @@ class OpenAICompatibleProvider:
         try:
             async for chunk in stream:
                 if chunk.usage is not None:  # the last chunk, with no choices
+                    # Gemini reports hidden thinking tokens only in the total, but
+                    # bills them as output. OpenAI already counts them as completion.
+                    generated = chunk.usage.total_tokens - chunk.usage.prompt_tokens
                     usage = UsageReport(
                         input_tokens=chunk.usage.prompt_tokens,
-                        output_tokens=chunk.usage.completion_tokens,
+                        output_tokens=max(chunk.usage.completion_tokens, generated),
                     )
                 for choice in chunk.choices:
                     if choice.delta.content:

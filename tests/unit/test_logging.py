@@ -105,6 +105,18 @@ def test_exceptions_are_logged_as_one_structured_line(log_stream: io.StringIO) -
     assert line["exception"][0]["exc_type"] == "ValueError"
 
 
+def test_exception_logs_never_contain_local_variables(log_stream: io.StringIO) -> None:
+    configure_logging(make_settings(log_format="json"), stream=log_stream)
+    prompt = "customer text from a document"
+    try:
+        raise ValueError("boom")
+    except ValueError:
+        structlog.get_logger().exception("operation.failed")
+
+    assert prompt not in log_stream.getvalue()  # locals hold prompts, answers and keys
+    assert json_lines(log_stream)[0]["exception"][0]["frames"]  # the stack is still there
+
+
 def test_console_format_is_not_json(log_stream: io.StringIO) -> None:
     configure_logging(make_settings(log_format="console"), stream=log_stream)
 

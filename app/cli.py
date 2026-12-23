@@ -39,6 +39,7 @@ from app.auth.service import (
     revoke_api_key,
 )
 from app.core.config import Settings, get_settings
+from app.core.tracing import create_tracing
 from app.db.session import create_engine, create_sessionmaker
 from app.evaluation.golden_set import validate_golden_set
 from app.generation.service import AnswerError, AnswerService, AnswerSettings
@@ -203,6 +204,7 @@ async def run_ask(session: AsyncSession, settings: Settings, question: str, top_
         return 1
 
     qdrant = create_client(settings)
+    tracing = create_tracing(settings)
     try:
         service = AnswerService(
             embedder=embedder,
@@ -210,8 +212,10 @@ async def run_ask(session: AsyncSession, settings: Settings, question: str, top_
             chunks=PostgresChunkReader(session),
             llm=llm,
             counter=await asyncio.to_thread(TiktokenCounter, settings.tokenizer_encoding),
+            tracing=tracing,
             settings=AnswerSettings(
                 dimensions=settings.embedding_dimensions,
+                embedding_model=settings.embedding_model,
                 assembly=settings.assembly,
                 max_output_tokens=settings.llm_max_output_tokens,
             ),
@@ -222,6 +226,7 @@ async def run_ask(session: AsyncSession, settings: Settings, question: str, top_
         return 1
     finally:
         await qdrant.close()
+        await asyncio.to_thread(tracing.shutdown)  # a short process must send before it ends
 
     print(result.answer)
     print()

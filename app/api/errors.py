@@ -10,6 +10,8 @@ Ingestion code raises ``UploadError`` / ``ExtractionError`` with a code and
 knows nothing about HTTP; the status for each code is decided here.
 """
 
+from typing import Any
+
 import structlog
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
@@ -51,20 +53,28 @@ class ApiError(Exception):
         self.detail = detail
 
 
+def problem(status: int, code: str, detail: str) -> dict[str, Any]:
+    """The problem object, for a response body or an SSE ``error`` event."""
+    return {
+        "type": ERROR_TYPE_BASE + code.lower().replace("_", "-"),
+        "title": code.replace("_", " ").capitalize(),
+        "status": status,
+        "detail": detail,
+        "code": code,
+        "request_id": structlog.contextvars.get_contextvars().get("request_id"),
+    }
+
+
 def problem_response(status: int, code: str, detail: str) -> JSONResponse:
-    request_id = structlog.contextvars.get_contextvars().get("request_id")
     return JSONResponse(
         status_code=status,
         media_type="application/problem+json",
-        content={
-            "type": ERROR_TYPE_BASE + code.lower().replace("_", "-"),
-            "title": code.replace("_", " ").capitalize(),
-            "status": status,
-            "detail": detail,
-            "code": code,
-            "request_id": request_id,
-        },
+        content=problem(status, code, detail),
     )
+
+
+def answer_problem(error: AnswerError) -> dict[str, Any]:
+    return problem(_ANSWER_STATUS.get(error.code, 500), error.code, error.message)
 
 
 async def _api_error(request: Request, error: Exception) -> JSONResponse:

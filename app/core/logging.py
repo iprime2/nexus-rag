@@ -24,6 +24,7 @@ from collections.abc import MutableMapping
 from typing import Any, TextIO
 
 import structlog
+import structlog.tracebacks
 from structlog.typing import EventDict, Processor, WrappedLogger
 
 from app.core.config import Settings
@@ -70,7 +71,13 @@ def configure_logging(settings: Settings, stream: TextIO | None = None) -> None:
     if settings.log_format == "json":
         # Tracebacks become structured dicts instead of multi-line text,
         # so one exception stays one JSON line.
-        shared_processors.append(structlog.processors.dict_tracebacks)
+        # Never with local variables (structlog's default): they hold prompts,
+        # answers and API keys, which the redaction by key name can't see.
+        shared_processors.append(
+            structlog.processors.ExceptionRenderer(
+                structlog.tracebacks.ExceptionDictTransformer(show_locals=False)
+            )
+        )
         renderer = structlog.processors.JSONRenderer()
     else:
         renderer = structlog.dev.ConsoleRenderer()

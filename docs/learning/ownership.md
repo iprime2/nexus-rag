@@ -115,8 +115,11 @@ _Baseline set 2026-11-25 (mentor review): 32 modules, 0 owner-written. Owner con
 | `llm/models.py`, `provider.py`, `errors.py` | Events, capabilities, `LLMProvider` interface, HTTP-status → retryable | W5 (S3) | Claude | as above (GD2) | not yet |
 | `llm/openai_compatible.py`, `anthropic_provider.py` | Gemini / DeepSeek / OpenAI presets; Claude adapter with server-side refusal fallback | W5 (S3) | Claude | as above (GD1, GD3) | not yet |
 | `llm/fake.py`, `factory.py` | Scriptable fake model; settings → provider chain | W5 (S3) | Claude | as above | not yet |
-| `api/routes/query.py`, `api/schemas/query.py` | `POST /v1/query` (JSON): refuses unbuilt fields (422) and streaming (406), releases the DB connection before the model | W5 (S5) | Claude | as above | not yet |
+| `api/routes/query.py`, `api/schemas/query.py` | `POST /v1/query` (JSON): refuses unbuilt fields (422), releases the DB connection before the model | W5 (S5) | Claude | as above | not yet |
 | `api/dependencies/providers.py` | Lazy token counter, embedding provider and LLM client; the answer service per request | W5 (S5) | Claude | as above | not yet |
+| `generation/service.py` `stream()`, `api/sse.py`, SSE part of `api/routes/query.py` | Streamed answers: hold back the insufficient-evidence signal, pings, cancel the model call when the client leaves | W5 (S6) | Claude | build plan approved; review gate 2026-12-23: R4 answer given, R5 partly right; **defended** 2026-12-23: D4 answer given, D5 ✅ | partly: streaming errors yes; heartbeat and hold-back not yet |
+| `core/tracing.py` | Langfuse traces: fails open, customer text opt-in, tenant tag on every span | W5 (S7) | Claude | decisions GD4 and GD4a chosen; **defended** 2026-12-23: D6 ✅ | partly: the two switches and what stays visible |
+| `tests/live/` | Hand-run smoke test against a real model | W5 (S8) | Claude | model chosen by the owner (`gemini-3.5-flash-lite`) | not yet |
 
 ## Evaluation (`app/evaluation/`)
 

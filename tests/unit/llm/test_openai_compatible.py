@@ -83,6 +83,16 @@ async def test_gemini_preset_calls_googles_openai_endpoint_with_the_prompt() -> 
     assert request.headers["authorization"] == "Bearer test-key-not-real"
 
 
+async def test_hidden_thinking_tokens_are_counted_as_output() -> None:
+    # Measured on Gemini (2026-12-23): 3,073 thinking tokens appeared only in the
+    # total. They are billed as output and count towards max_tokens.
+    usage = {"prompt_tokens": 57, "completion_tokens": 7, "total_tokens": 3137}
+    body = sse(chunk("4.5"), chunk(finish="stop"), {**USAGE, "usage": usage}, done=True)
+    adapter, _ = provider("gemini", lambda _: body)
+
+    assert UsageReport(input_tokens=57, output_tokens=3080) in await events_of(adapter)
+
+
 async def test_openai_preset_uses_max_completion_tokens() -> None:
     adapter, seen = provider("openai", lambda _: sse(chunk(finish="stop"), done=True))
     await events_of(adapter)
@@ -143,3 +153,12 @@ async def test_a_lost_connection_is_retryable() -> None:
 def test_presets_declare_their_capabilities() -> None:
     assert PRESETS["gemini"].capabilities.supports_temperature is True
     assert PRESETS["openai"].capabilities.supports_temperature is False  # reasoning models
+
+
+@pytest.mark.parametrize("level", [None, "medium"])
+async def test_the_thinking_level_is_sent_only_when_set(level: str | None) -> None:
+    adapter, seen = provider("gemini", lambda _: sse(chunk(finish="stop"), done=True))
+    adapter.thinking_level = level
+    await events_of(adapter)
+
+    assert json.loads(seen[0].content).get("reasoning_effort") == level

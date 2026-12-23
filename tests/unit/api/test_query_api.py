@@ -110,14 +110,6 @@ async def test_invalid_requests_are_422(client: AsyncClient, body: dict[str, obj
     assert (await client.post(URL, json=body)).status_code == 422
 
 
-async def test_streaming_is_refused_until_it_exists(client: AsyncClient) -> None:
-    response = await client.post(
-        URL, json={"question": "oil?"}, headers={"Accept": "text/event-stream"}
-    )
-    assert response.status_code == 406
-    assert response.json()["code"] == "STREAMING_NOT_AVAILABLE"
-
-
 @pytest.mark.parametrize(
     ("llm_events", "status", "code"),
     [

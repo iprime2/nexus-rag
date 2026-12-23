@@ -11,6 +11,7 @@ import pytest
 from structlog.testing import capture_logs
 
 from app.core.tenancy import TenantContext
+from app.core.tracing import Tracing
 from app.generation.models import INSUFFICIENT_EVIDENCE_TEXT, AssemblySettings
 from app.generation.service import AnswerError, AnswerService, AnswerSettings
 from app.ingestion.embedding import ProviderError as EmbeddingProviderError
@@ -57,6 +58,7 @@ class World:
         self.llms = llms or (
             FakeLLM(answer_events("Check it every 50 hours [S1]."), name="gemini"),
         )
+        self.tracing = Tracing.off()
 
     async def chunk(self, tenant: TenantContext, vector: list[float], content: str) -> ChunkRow:
         row = ChunkRow(
@@ -95,8 +97,10 @@ class World:
             chunks=self.reader,
             llm=LLMClient(list(self.llms), FAST),
             counter=WordCounter(),
+            tracing=self.tracing,
             settings=AnswerSettings(
                 dimensions=3,
+                embedding_model="fake-embedding",
                 assembly=AssemblySettings(context_token_budget=6000, evidence_threshold=0.30),
                 max_output_tokens=500,
             ),

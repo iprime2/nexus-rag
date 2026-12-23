@@ -118,7 +118,7 @@ Tenant creation is an operator action (a CLI script) in the initial scope.
 ```
 All fields except `question` are optional. Defaults come from configuration. `provider`/`model` must be in the allow-list.
 
-**Built so far (W5, 2026-12):** `question` (1-2,000 characters) and `retrieval.top_k` (1-10). The other fields above are refused with `422 FIELD_NOT_SUPPORTED` until their step builds them, never silently ignored: an ignored filter would answer from documents the caller excluded. `Accept: text/event-stream` returns `406 STREAMING_NOT_AVAILABLE` until the streaming step (W5b). The JSON response also has `uncited` and `invalid_citations_removed` (the citation check); `conversation_id`, `message_id`, `quote` and `quote_verified` come with later steps (conversations; quote verification in EV). Errors: `INVALID_QUESTION` 422; `EMBEDDING_UNAVAILABLE`, `VECTOR_STORE_UNAVAILABLE`, `LLM_UNAVAILABLE` 503; `EMBEDDING_FAILED`, `LLM_FAILED`, `LLM_REFUSED` 502.
+**Built so far (W5, 2026-12):** `question` (1-2,000 characters) and `retrieval.top_k` (1-10). The other fields above are refused with `422 FIELD_NOT_SUPPORTED` until their step builds them, never silently ignored: an ignored filter would answer from documents the caller excluded. `Accept: text/event-stream` streams the answer (W5b, below). The JSON response also has `uncited` and `invalid_citations_removed` (the citation check); `conversation_id`, `message_id`, `quote` and `quote_verified` come with later steps (conversations; quote verification in EV). Errors: `INVALID_QUESTION` 422; `EMBEDDING_UNAVAILABLE`, `VECTOR_STORE_UNAVAILABLE`, `LLM_UNAVAILABLE` 503; `EMBEDDING_FAILED`, `LLM_FAILED`, `LLM_REFUSED` 502.
 
 **JSON response** `200`:
 ```json
@@ -139,7 +139,7 @@ All fields except `question` are optional. Defaults come from configuration. `pr
 **SSE stream** (`text/event-stream`):
 ```text
 event: meta
-data: {"conversation_id":"…","message_id":"…","degraded":[]}
+data: {"request_id":"…"}
 
 event: sources
 data: {"sources":[{"source_id":"S1","document_id":"…","title":"Travel Policy 2026","pages":[4,5]}]}
@@ -151,14 +151,20 @@ event: token
 data: {"text":"capped at … [S1]."}
 
 event: citations
-data: {"citations":[…], "invalid_citations_removed":0}
+data: {"citations":[…], "insufficient_evidence":false, "uncited":false, "invalid_citations_removed":0}
 
 event: done
-data: {"usage":{…},"timings_ms":{…}}
+data: {"usage":{…},"degraded":[],"timings_ms":{…}}
 ```
-On failure mid-stream: `event: error` with a problem object, then the stream closes. A keep-alive comment (`: ping`) is sent every 15 s so proxies don't close idle connections.
+A keep-alive comment (`: ping`) is sent after every 15 s of silence so proxies don't close idle connections. `conversation_id` and `message_id` join `meta` with conversations.
 
-**Why SSE and not WebSockets:** the flow is one-directional (server → client) and runs over plain HTTP, which works through ALBs and proxies. It reconnects natively and needs no connection-state management on the server.
+**Rules for clients:**
+- **Success ends with `done`, failure with `error`.** A stream that ends with neither was cut off: treat it as failed.
+- **Errors before the stream** (401, 422, embedding or search down) are ordinary problem responses with their real status. Once the stream has started the status is already 200, so a failure is `event: error` with the same problem object, then the stream closes. Text already received is incomplete (or, for `LLM_REFUSED`, withdrawn): don't present it as an answer. The object's `status` says whether asking again can work (503) or not (502, 500).
+- **Token text is the model's raw text.** A marker that isn't in `sources` can't be taken back once sent; ignore it when rendering. `citations` holds only checked ones. Render the text as text, never as HTML.
+- `degraded` is in `done`, not `meta`: a fallback model or a cut-off answer is known only at the end.
+
+**Why SSE and not WebSockets:** the flow is one-directional (server → client) and runs over plain HTTP, which works through ALBs and proxies, with no connection state on the server. **There is no automatic reconnect:** that belongs to the browser's `EventSource`, which only sends `GET`. This endpoint is a `POST`, so clients read the stream with `fetch`, and a dropped stream means asking again (a new answer, paid for again).
 
 ## 5. Conversations
 

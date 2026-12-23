@@ -11,6 +11,7 @@ no state leaks between tests. It is the same idea as NestJS's
 ``NestFactory.create(AppModule)``.
 """
 
+import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -31,6 +32,7 @@ from app.core.readiness import (
     s3_probe,
 )
 from app.core.redis import create_redis_client
+from app.core.tracing import create_tracing
 from app.db.migrations import expected_head
 from app.db.session import create_engine, create_sessionmaker
 from app.ingestion.extraction.isolated import ExtractionLimits, IsolatedExtractor
@@ -50,6 +52,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     await app.state.redis.aclose()
     await app.state.engine.dispose()
     await app.state.qdrant.close()
+    await asyncio.to_thread(app.state.tracing.shutdown)  # bounded: 5 s
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -89,6 +92,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.vector_store = QdrantVectorStore(app.state.qdrant, settings.vector_store)
     app.state.embedding_provider = None
     app.state.llm_client = None  # created on first use (GD2)
+    app.state.tracing = create_tracing(settings)  # off unless enabled (GD4a)
     # Parses uploads in killable child processes (H1, decision U6). Creating it
     # starts nothing; the first upload starts the fork server.
     app.state.extractor = IsolatedExtractor(

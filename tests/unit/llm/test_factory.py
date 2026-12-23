@@ -133,3 +133,26 @@ def test_production_accepts_a_complete_chain() -> None:
         llm_fallbacks="anthropic:claude-opus-5-6",
         anthropic_api_key=KEY,
     )
+
+
+# R6 (owner, 2026-12-23): the thinking level is a setting. Fallbacks are other
+# vendors' models with other levels: an unsupported one is a 400, so they keep
+# their own default.
+def test_the_thinking_level_applies_to_the_primary_only() -> None:
+    client = create_llm_client(
+        settings(
+            llm_model="gemini-4-hydrogen",
+            gemini_api_key=KEY,
+            llm_thinking_level="medium",
+            llm_fallbacks="anthropic:claude-opus-5-6",
+            anthropic_api_key=KEY,
+        )
+    )
+    assert [p.thinking_level for p in client.providers] == ["medium", None]
+
+
+def test_a_level_claude_does_not_have_refuses_to_start() -> None:
+    with pytest.raises(ValidationError, match="NEXUS_LLM_THINKING_LEVEL"):
+        settings(
+            llm_provider="anthropic", llm_model="claude-opus-5-6", llm_thinking_level="minimal"
+        )
