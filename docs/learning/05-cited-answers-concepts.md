@@ -163,6 +163,11 @@ flowchart LR
 
 **What the web says:** Google's guide for `gemini-4-hydrogen` suggests low for classification and summaries, **medium for document Q&A**, high (its default) for multi-step agents, xhigh for proofs and deep analysis. No study found compares effort levels for RAG directly; HalluHard (2026) reports that more effort does not consistently lower hallucination.
 
+**Decision R6 (owner, 2026-12-23):** add `NEXUS_LLM_THINKING_LEVEL` (empty: the model's own default) and raise `NEXUS_LLM_MAX_OUTPUT_TOKENS` from 1,024 to **4,096**. Checked live: medium used 251 output tokens where the default used 17.
+- **Primary model only:** a fallback is another vendor's model. If it lacks the level, it answers 400, which is not retryable, so the fallback would fail exactly when it is needed.
+- **In the trace:** the level is a model parameter of the `generation` span, so EV can compare levels.
+- **The limit is a ceiling:** short answers cost the same; a runaway answer can cost up to four times more than before.
+
 **Review gate R4–R6 (2026-12-23)**
 | # | Owner's answer | Result |
 |---|---|---|

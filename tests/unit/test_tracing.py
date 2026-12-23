@@ -69,6 +69,7 @@ def attributes(span: ReadableSpan) -> dict[str, Any]:
 
 async def test_one_trace_per_question_with_a_span_per_step() -> None:
     traced = Traced()
+    traced.world.llms[0].thinking_level = "medium"
     with bound_contextvars(request_id="req-1"):  # as RequestContextMiddleware does
         await traced.ask()
 
@@ -93,6 +94,8 @@ async def test_one_trace_per_question_with_a_span_per_step() -> None:
     assert generation["observation.type"] == "generation"
     assert generation["observation.model.name"] == "fake-model"
     assert json.loads(generation["observation.usage_details"]) == {"input": 900, "output": 12}
+    parameters = json.loads(generation["observation.model.parameters"])
+    assert parameters == {"max_output_tokens": 500, "thinking_level": "medium"}
     assert "observation.completion_start_time" in generation  # time to first token
     assert spans["citation_check"]["observation.metadata.invalid_citations_removed"] == "1"
     assert "observation.level" not in spans["query"]

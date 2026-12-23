@@ -24,6 +24,7 @@ from sqlalchemy import URL
 from app.generation.models import AssemblySettings
 from app.ingestion.chunking.models import MIN_CHUNK_SIZE, ChunkingSettings
 from app.ingestion.embedding.models import PROVIDER_MAX_INPUTS, EmbeddingSettings
+from app.llm.models import ThinkingLevel
 from app.vectorstore.models import VectorStoreSettings
 
 LlmProvider = Literal["gemini", "anthropic", "openai", "deepseek", "openai_compatible", "fake"]
@@ -220,7 +221,11 @@ class Settings(BaseSettings):
     llm_model: str | None = None
     llm_fallbacks: str = ""  # e.g. "anthropic:claude-opus-5-6,deepseek:deepseek-chat"
     llm_base_url: str | None = None  # only for openai_compatible (Ollama, vLLM, …)
-    llm_max_output_tokens: int = Field(default=1024, ge=1, le=32_000)
+    # A ceiling, not a target. Hidden thinking counts towards it (R6: up to 1,250
+    # tokens measured for one short answer), so it is well above an answer's length.
+    llm_max_output_tokens: int = Field(default=4096, ge=1, le=32_000)
+    # How much the primary model thinks before it answers; None: its own default.
+    llm_thinking_level: ThinkingLevel | None = None
     # Secrets. Each is needed only if its provider is in the chain.
     gemini_api_key: SecretStr | None = None
     anthropic_api_key: SecretStr | None = None
@@ -304,6 +309,8 @@ class Settings(BaseSettings):
             raise ValueError(
                 "NEXUS_LLM_BASE_URL is required for NEXUS_LLM_PROVIDER=openai_compatible"
             )
+        if self.llm_provider == "anthropic" and self.llm_thinking_level == "minimal":
+            raise ValueError("NEXUS_LLM_THINKING_LEVEL=minimal does not exist for anthropic")
         if not (
             self.llm_first_token_timeout_seconds
             <= self.llm_fallback_budget_seconds

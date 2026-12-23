@@ -280,7 +280,10 @@ class AnswerService:
             "generation",
             text_input={"system": prompt.system_prompt, "user": prompt.user_message},
             model=self.llm.providers[0].model,
-            model_parameters={"max_output_tokens": request.max_output_tokens},
+            model_parameters={
+                "max_output_tokens": request.max_output_tokens,
+                "thinking_level": self.llm.providers[0].thinking_level or "default",
+            },
             metadata={
                 "prompt_version": PROMPT_VERSION,
                 "chain": [provider.name for provider in self.llm.providers],

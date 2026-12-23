@@ -19,6 +19,7 @@ import httpx2 as httpx
 from anthropic import AsyncStream
 from anthropic.types.beta import (
     BetaMessageParam,
+    BetaOutputConfigParam,
     BetaRawContentBlockDeltaEvent,
     BetaRawMessageDeltaEvent,
     BetaRawMessageStartEvent,
@@ -33,6 +34,7 @@ from app.llm.models import (
     LLMRequest,
     ProviderCapabilities,
     TextDelta,
+    ThinkingLevel,
     UsageReport,
 )
 
@@ -56,9 +58,15 @@ class AnthropicProvider:
     name = "anthropic"
     capabilities = ProviderCapabilities(supports_temperature=False)
 
-    def __init__(self, client: anthropic.AsyncAnthropic, model: str) -> None:
+    def __init__(
+        self,
+        client: anthropic.AsyncAnthropic,
+        model: str,
+        thinking_level: ThinkingLevel | None = None,
+    ) -> None:
         self.client = client
         self.model = model
+        self.thinking_level = thinking_level
 
     @classmethod
     def create(
@@ -68,6 +76,7 @@ class AnthropicProvider:
         api_key: str,
         connect_timeout: float,
         read_timeout: float,
+        thinking_level: ThinkingLevel | None = None,
         http_client: anthropic.DefaultAsyncHttpxClient | None = None,
     ) -> Self:
         client = anthropic.AsyncAnthropic(
@@ -76,7 +85,7 @@ class AnthropicProvider:
             timeout=httpx.Timeout(read_timeout, connect=connect_timeout),
             http_client=http_client,
         )
-        return cls(client, model)
+        return cls(client, model, thinking_level)
 
     async def stream(self, request: LLMRequest) -> AsyncGenerator[LLMEvent]:
         try:
@@ -117,12 +126,18 @@ class AnthropicProvider:
 
     async def _open(self, request: LLMRequest) -> AsyncStream[BetaRawMessageStreamEvent]:
         messages: list[BetaMessageParam] = [{"role": "user", "content": request.user}]
+        output_config: BetaOutputConfigParam | anthropic.Omit = anthropic.omit
+        if self.thinking_level == "minimal":
+            raise ValueError("Claude has no minimal effort")  # Settings refuses it at startup
+        if self.thinking_level is not None:
+            output_config = {"effort": self.thinking_level}  # Claude's name for it
         if self.model in SERVER_FALLBACK_MODELS:
             return await self.client.beta.messages.create(
                 model=self.model,
                 max_tokens=request.max_output_tokens,
                 system=request.system,
                 messages=messages,
+                output_config=output_config,
                 stream=True,
                 betas=[SERVER_FALLBACK_BETA],
                 fallbacks="default",
@@ -132,5 +147,6 @@ class AnthropicProvider:
             max_tokens=request.max_output_tokens,
             system=request.system,
             messages=messages,
+            output_config=output_config,
             stream=True,
         )

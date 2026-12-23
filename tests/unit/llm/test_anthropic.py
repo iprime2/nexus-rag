@@ -131,3 +131,14 @@ async def test_http_failures_become_classified_errors_without_sdk_retries(
 def test_claude_does_not_accept_temperature() -> None:
     adapter, _ = provider(lambda _: message_events())
     assert adapter.capabilities.supports_temperature is False
+
+
+@pytest.mark.parametrize("model", ["claude-opus-5-6", "claude-haiku-4-5"])
+@pytest.mark.parametrize("level", [None, "low"])
+async def test_the_thinking_level_becomes_claudes_effort(model: str, level: str | None) -> None:
+    adapter, seen = provider(lambda _: message_events(), model=model)
+    adapter.thinking_level = level
+    await events_of(adapter)
+
+    expected = {"effort": level} if level else None
+    assert json.loads(seen[0].content).get("output_config") == expected

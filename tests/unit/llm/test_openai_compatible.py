@@ -153,3 +153,12 @@ async def test_a_lost_connection_is_retryable() -> None:
 def test_presets_declare_their_capabilities() -> None:
     assert PRESETS["gemini"].capabilities.supports_temperature is True
     assert PRESETS["openai"].capabilities.supports_temperature is False  # reasoning models
+
+
+@pytest.mark.parametrize("level", [None, "medium"])
+async def test_the_thinking_level_is_sent_only_when_set(level: str | None) -> None:
+    adapter, seen = provider("gemini", lambda _: sse(chunk(finish="stop"), done=True))
+    adapter.thinking_level = level
+    await events_of(adapter)
+
+    assert json.loads(seen[0].content).get("reasoning_effort") == level

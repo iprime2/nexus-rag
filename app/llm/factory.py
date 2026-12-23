@@ -24,7 +24,9 @@ def create_llm_client(settings: "Settings") -> LLMClient:
     from app.core.config import LLM_KEY_SETTINGS
 
     providers: list[LLMProvider] = []
-    for name, model in settings.llm_chain:
+    for position, (name, model) in enumerate(settings.llm_chain):
+        # Fallbacks keep their own default: another vendor may not have this level.
+        thinking_level = settings.llm_thinking_level if position == 0 else None
         if name == "fake":
             providers.append(FakeLLM(DEVELOPMENT_SCRIPT, model=model or "fake-model"))
             continue
@@ -42,6 +44,7 @@ def create_llm_client(settings: "Settings") -> LLMClient:
                     api_key=api_key,
                     connect_timeout=settings.llm_connect_timeout_seconds,
                     read_timeout=settings.llm_total_timeout_seconds,
+                    thinking_level=thinking_level,
                 )
             )
         else:
@@ -53,6 +56,7 @@ def create_llm_client(settings: "Settings") -> LLMClient:
                     base_url=settings.llm_base_url if name == "openai_compatible" else None,
                     connect_timeout=settings.llm_connect_timeout_seconds,
                     read_timeout=settings.llm_total_timeout_seconds,
+                    thinking_level=thinking_level,
                 )
             )
     return LLMClient(

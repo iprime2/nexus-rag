@@ -8,6 +8,10 @@ decide in one place whether a failure is worth a fallback.
 
 import dataclasses
 from dataclasses import dataclass
+from typing import Literal
+
+# How much a model thinks before it answers. Not every model has every level.
+ThinkingLevel = Literal["minimal", "low", "medium", "high", "xhigh"]
 
 
 @dataclass(frozen=True, slots=True)
