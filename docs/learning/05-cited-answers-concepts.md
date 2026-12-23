@@ -75,6 +75,25 @@ Also: `Cache-Control: no-cache` and `X-Accel-Buffering: no` stop proxy buffering
 
 **Why not WebSockets:** the flow is one-way, SSE is plain HTTP through any proxy, and the server keeps no connection state. **NestJS analogy:** `@Sse()` returning an `Observable<MessageEvent>`; in FastAPI, a `StreamingResponse` over an async generator.
 
+### How S6 builds it (2026-12-23)
+```mermaid
+flowchart LR
+  A[AnswerService.stream<br/>text, then Answer] --> B[_events<br/>meta, sources, token, citations, done/error]
+  B --> C[with_heartbeat<br/>own task + queue of 1, adds ping]
+  C --> D[EventStreamResponse<br/>closes everything when the client leaves]
+```
+
+| Trap | What goes wrong | What we do | Test |
+|---|---|---|---|
+| Ping with `wait_for(anext(events), 15)` | The timeout **cancels** the source: the first ping kills the model call | The source runs in its own task; only the wait on the queue times out | `test_silence_is_filled_with_pings…` |
+| Client leaves while a slow `send` is blocked | The generator is paused at `yield`, so the cancellation never reaches it; we keep paying for tokens | The response closes the generator, which cancels the task | `test_a_client_that_leaves_during_a_blocked_send…` |
+| An error after the 200 was sent | The status can't change; the client sees a stream that just stops | Last event is `error` with the problem object | `test_a_model_failure_is_an_error_event…` |
+| The model answers `INSUFFICIENT_EVIDENCE` | The user sees the raw signal | Hold text back while it could still be the signal | `test_the_insufficient_evidence_signal_is_never_shown` |
+
+**Correction:** SSE "reconnects by itself" is true only for the browser's `EventSource`, which sends `GET`. Our endpoint is a `POST`, read with `fetch`: no automatic reconnect.
+
+**Found on the way:** exception logs included every local variable (structlog's default), so prompts, answers and possibly keys could reach the logs. Now `show_locals=False`, with a test.
+
 ## CA3 part 2: tracing LLM calls with Langfuse (2026-12-22)
 **Scenario:** a week later a user reports "the bot said every 100 hours, but the manual says 50". **Naive approach 1:** app logs only ("query answered in 2.6 s"): you can't see which chunks came back, the prompt, the model or the raw answer. **Naive approach 2:** log full prompts in app logs: huge logs, customer text copied into every log store, no per-request view, no cost totals.
 

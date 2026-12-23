@@ -122,6 +122,24 @@ async def test_no_connection_is_held_while_the_model_answers(
     assert probe.checked_out == [0]
 
 
+async def test_a_streamed_answer_holds_no_connection_and_cites_the_document(
+    client: AsyncClient, app: Any, session_factory: Factory
+) -> None:
+    key = await new_key(session_factory)
+    uploaded = await client.post("/v1/documents", content=multipart(BODY), headers=headers(key))
+
+    request = ask("How do I bleed the brakes?", key)
+    request["headers"]["Accept"] = "text/event-stream"
+    response = await client.post("/v1/query", **request)
+
+    assert response.status_code == 200
+    assert response.text.index("event: sources") < response.text.index("event: token")
+    assert response.text.rstrip().split("\n\n")[-1].startswith("event: done")
+    assert uploaded.json()["document"]["id"] in response.text
+    probe: PoolProbe = app.state.llm_client.providers[0]
+    assert probe.checked_out == [0]  # the session's dependency is still open while streaming
+
+
 @pytest.mark.parametrize("authorization", [None, "ApiKey wrong", "Bearer x"])
 async def test_a_missing_or_wrong_key_is_401(
     client: AsyncClient, authorization: str | None

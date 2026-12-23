@@ -1,13 +1,15 @@
 """The answer pipeline (W5 S4): embed → search → gate → assemble → LLM → parse.
 
-Two phases, so the streaming path (S6) reuses everything but the middle:
+Two phases:
 
 * ``prepare``: the question becomes an assembled prompt, or "insufficient
   evidence" with no LLM call.
-* ``complete``: the JSON path. Calls the model, collects the text, then
-  checks the citations against this request's source map.
+* ``stream``: calls the model and yields its text as it arrives, then the
+  finished ``Answer`` with the citations checked against this request's
+  source map. ``complete`` (JSON) drains it and keeps only the ``Answer``,
+  so both paths follow the same rules.
 
-``answer`` runs both. The API runs them separately and releases its database
+``answer`` runs both phases. The API runs them separately and releases its database
 connection in between: the model can take up to two minutes, and a pooled
 connection must not sit idle in a transaction that long.
 
@@ -16,6 +18,7 @@ turned into "insufficient evidence" (the W4 rule: an outage is not [] ).
 """
 
 import asyncio
+from collections.abc import AsyncGenerator
 from contextlib import aclosing
 from dataclasses import dataclass
 
@@ -36,6 +39,7 @@ from app.ingestion.embedding import ProviderError as EmbeddingProviderError
 from app.ingestion.embedding.provider import EmbeddingProvider
 from app.llm.chain import LLMClient
 from app.llm.models import Completed, LLMRequest, ProviderError, TextDelta, UsageReport
+from app.llm.prompts import INSUFFICIENT_EVIDENCE_SIGNAL
 from app.retrieval import ChunkReader, SearchError, search
 from app.vectorstore import VectorStore
 
@@ -144,11 +148,28 @@ class AnswerService:
         return await self.complete(tenant, await self.prepare(tenant, question, top_k=top_k))
 
     async def complete(self, tenant: TenantContext, prepared: Prepared) -> Answer:
+        async with aclosing(self.stream(tenant, prepared)) as items:
+            async for item in items:
+                if isinstance(item, Answer):
+                    return item
+        raise AssertionError("stream() always ends with an Answer or an error")
+
+    async def stream(
+        self, tenant: TenantContext, prepared: Prepared
+    ) -> AsyncGenerator[str | Answer]:
+        """The answer's text in pieces, then the ``Answer`` as the last item.
+
+        A failure raises ``AnswerError``, possibly after some text was yielded:
+        the caller must then mark that text as incomplete. The pieces are the
+        model's raw text; an invalid citation can't be taken back once sent, so
+        it is only removed in ``Answer.answer`` (B3).
+        """
         loop = asyncio.get_running_loop()
         prompt = prepared.outcome
         if isinstance(prompt, InsufficientEvidence):
             logger.info("answer.evidence_gate", reason=prompt.reason, best_score=prompt.best_score)
-            return Answer(
+            yield INSUFFICIENT_EVIDENCE_TEXT
+            yield Answer(
                 answer=INSUFFICIENT_EVIDENCE_TEXT,
                 insufficient_evidence=True,
                 citations=(),
@@ -161,6 +182,7 @@ class AnswerService:
                     "total": _ms(loop.time() - prepared.started),
                 },
             )
+            return
 
         request = LLMRequest(
             system=prompt.system_prompt,
@@ -168,6 +190,8 @@ class AnswerService:
             max_output_tokens=self.settings.max_output_tokens,
         )
         parts: list[str] = []
+        held = ""  # text that may still turn out to be the signal (B5)
+        holding = True
         usage_report = UsageReport(input_tokens=None, output_tokens=None)
         first_token: float | None = None
         completed: Completed | None = None
@@ -178,6 +202,13 @@ class AnswerService:
                 if isinstance(event, TextDelta):
                     first_token = first_token or loop.time()
                     parts.append(event.text)
+                    if not holding:
+                        yield event.text
+                        continue
+                    held += event.text
+                    if not _may_be_signal(held):
+                        holding = False
+                        yield held
                 elif isinstance(event, UsageReport):
                     usage_report = event
                 elif isinstance(event, ProviderError):
@@ -193,6 +224,10 @@ class AnswerService:
 
         parsed = parse_citations("".join(parts), prompt.sources)
         self._log_citation_problems(tenant, parsed.invalid_citations_removed, parsed.uncited)
+        if parsed.insufficient_evidence:
+            yield INSUFFICIENT_EVIDENCE_TEXT
+        elif holding and held:
+            yield held  # a very short answer that only looked like the signal
 
         degraded: list[str] = []
         if completed.provider != self.llm.providers[0].name:
@@ -203,7 +238,7 @@ class AnswerService:
         timings = {"retrieval": prepared.retrieval_ms, "total": _ms(loop.time() - prepared.started)}
         if first_token is not None:
             timings["ttft"] = _ms(first_token - prepared.started)
-        return Answer(
+        yield Answer(
             answer=parsed.answer,
             insufficient_evidence=parsed.insufficient_evidence,
             citations=parsed.citations,
@@ -230,6 +265,14 @@ class AnswerService:
             )
         if uncited:
             logger.warning("answer.uncited", tenant_id=str(tenant.tenant_id))
+
+
+def _may_be_signal(text: str) -> bool:
+    """Whether ``text`` is the insufficient-evidence signal or the start of it."""
+    text = text.lstrip()
+    return INSUFFICIENT_EVIDENCE_SIGNAL.startswith(text) or (
+        text.rstrip() == INSUFFICIENT_EVIDENCE_SIGNAL
+    )
 
 
 def _ms(seconds: float) -> int:
