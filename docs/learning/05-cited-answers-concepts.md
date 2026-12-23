@@ -149,6 +149,27 @@ flowchart LR
 | Thinking and usage | Gemini's `completion_tokens` leaves thinking out: 7 reported, 3,080 generated | Fixed: output tokens = total − prompt. Otherwise the cost in Langfuse is far too low |
 | Time to first token | 21 short calls from the cloud container: 0.3 to 5.0 s; 9 under 1.2 s, 8 over 3 s. Not tied to the first call or the question | It varies between calls (provider or network, not separated). Well inside our 20 s first-token timeout. Too few calls for a percentile, so no latency claim |
 
+### Does more thinking give better answers? (measured for R6, 2026-12-23)
+`gemini-3.5-flash-lite` with our system prompt and three small questions, using a 4,096 limit so nothing was cut off:
+
+| Question | minimal | low | medium | high |
+|---|---|---|---|---|
+| Look up one fact: output tokens | 17 | 17 | 244–290 | 319–388 |
+| Combine three passages: output tokens | 91–201 | 129–272 | 732–1,143 | 847–1,247 |
+| Not in the sources: output tokens | 7 | 7 | 219–236 | 307–327 |
+| Correct answers | all | all | all | all |
+
+2 to 4 calls per cell (Google refused a few of a too-fast first batch with a 429; those are left out). **What it shows:** more thinking cost 5 to 45 times more output tokens and did not improve these answers. Medium and high went **past our 1,024 limit** on the combining question. **What it doesn't show:** that thinking never helps. The questions were easy, the sample is tiny, and it is one model. EV has to answer that on the golden set.
+
+**What the web says:** Google's guide for `gemini-4-hydrogen` suggests low for classification and summaries, **medium for document Q&A**, high (its default) for multi-step agents, xhigh for proofs and deep analysis. No study found compares effort levels for RAG directly; HalluHard (2026) reports that more effort does not consistently lower hallucination.
+
+**Review gate R4–R6 (2026-12-23)**
+| # | Owner's answer | Result |
+|---|---|---|
+| R4: `"I"` then `"nspect daily [S1]."` | Didn't know why "I" is held | **Answer given:** one piece, `"Inspect daily [S1]."`. "I" could be the start of `INSUFFICIENT_EVIDENCE`, so it waits; "Ins…" can't be, so all of it is released |
+| R5: browser closed halfway | The backend keeps sending, notices nobody is there and stops; the model generates the full answer anyway; the trace is stored | **Partly.** Right: our side stops, and a trace is stored. Correction: we also **close the Gemini connection**, so we don't wait for or read the rest. The trace says `cancelled` (a warning, not an error) and has no token count, because usage arrives last |
+| R6: Hydrogen at high with a 1,024 limit | Use medium; without thinking the answers won't be good | **Partly.** Medium matches Google's advice for document Q&A. Missing: users would see cut-off answers, and medium alone doesn't fix that (up to 1,143 tokens measured), so the limit must rise too. "No thinking means bad answers" was not true in our small test |
+
 ## Check-question results (honest record)
 | # | Question | Owner's answer | Result |
 |---|---|---|---|
