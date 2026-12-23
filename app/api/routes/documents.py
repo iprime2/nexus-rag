@@ -25,14 +25,11 @@ from starlette.requests import ClientDisconnect
 
 from app.api.dependencies.auth import CurrentTenant
 from app.api.dependencies.db import DbSession
+from app.api.dependencies.providers import embedding_provider, token_counter
 from app.api.errors import ApiError
 from app.api.schemas.documents import DocumentView, UploadResponse
 from app.core.config import Settings
-from app.ingestion.chunking import TiktokenCounter, TokenCounter
 from app.ingestion.documents import get_document
-from app.ingestion.embedding import EmbeddingError
-from app.ingestion.embedding.factory import create_embedding_provider
-from app.ingestion.embedding.provider import EmbeddingProvider
 from app.ingestion.indexing import IndexingError, index_version
 from app.ingestion.ingest import ingest_upload
 from app.ingestion.upload import FORM_OVERHEAD_BYTES, UploadError, receive_upload
@@ -41,30 +38,6 @@ router = APIRouter(prefix="/v1/documents", tags=["documents"])
 log = structlog.get_logger(__name__)
 
 _NOT_FOUND = ApiError(status.HTTP_404_NOT_FOUND, "DOCUMENT_NOT_FOUND", "No such document.")
-
-
-async def _token_counter(request: Request, settings: Settings) -> TokenCounter:
-    """Loaded on first use, in a thread: tiktoken reads (or downloads) its data file."""
-    counter: TokenCounter | None = getattr(request.app.state, "token_counter", None)
-    if counter is None:
-        counter = await asyncio.to_thread(TiktokenCounter, settings.tokenizer_encoding)
-        request.app.state.token_counter = counter
-    return counter
-
-
-def _embedding_provider(request: Request, settings: Settings) -> EmbeddingProvider:
-    """Created on first use (VD7). A missing key fails here, before anything is
-    stored; production can't get this far without one (settings validation)."""
-    provider: EmbeddingProvider | None = getattr(request.app.state, "embedding_provider", None)
-    if provider is None:
-        try:
-            provider = create_embedding_provider(settings)
-        except EmbeddingError as error:
-            raise ApiError(
-                status.HTTP_500_INTERNAL_SERVER_ERROR, error.code, error.message
-            ) from error
-        request.app.state.embedding_provider = provider
-    return provider
 
 
 def _reject_declared_oversize(declared: str | None, max_file_bytes: int) -> None:
@@ -91,8 +64,8 @@ async def upload_document(
 ) -> UploadResponse:
     settings: Settings = request.app.state.settings
     _reject_declared_oversize(request.headers.get("content-length"), settings.max_upload_bytes)
-    counter = await _token_counter(request, settings)
-    provider = _embedding_provider(request, settings)
+    counter = await token_counter(request, settings)
+    provider = embedding_provider(request, settings)
 
     deadline = asyncio.timeout(settings.upload_deadline_seconds)
     try:

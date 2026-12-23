@@ -118,6 +118,8 @@ Tenant creation is an operator action (a CLI script) in the initial scope.
 ```
 All fields except `question` are optional. Defaults come from configuration. `provider`/`model` must be in the allow-list.
 
+**Built so far (W5, 2026-12):** `question` (1-2,000 characters) and `retrieval.top_k` (1-10). The other fields above are refused with `422 FIELD_NOT_SUPPORTED` until their step builds them, never silently ignored: an ignored filter would answer from documents the caller excluded. `Accept: text/event-stream` returns `406 STREAMING_NOT_AVAILABLE` until the streaming step (W5b). The JSON response also has `uncited` and `invalid_citations_removed` (the citation check); `conversation_id`, `message_id`, `quote` and `quote_verified` come with later steps (conversations; quote verification in EV). Errors: `INVALID_QUESTION` 422; `EMBEDDING_UNAVAILABLE`, `VECTOR_STORE_UNAVAILABLE`, `LLM_UNAVAILABLE` 503; `EMBEDDING_FAILED`, `LLM_FAILED`, `LLM_REFUSED` 502.
+
 **JSON response** `200`:
 ```json
 {

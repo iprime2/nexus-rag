@@ -14,6 +14,7 @@ import structlog
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
+from app.generation.service import AnswerError
 from app.ingestion.extraction import ExtractionError
 from app.ingestion.upload import UploadError
 
@@ -25,6 +26,18 @@ _UPLOAD_STATUS = {
     "FILE_TOO_LARGE": 413,
     "UNSUPPORTED_TYPE": 415,
     "EMPTY_FILE": 422,
+}
+# W5: the client's input → 422; a dependency down (retrying later can work) →
+# 503; a dependency that answered but failed → 502.
+_ANSWER_STATUS = {
+    "INVALID_QUESTION": 422,
+    "INVALID_TOP_K": 422,
+    "EMBEDDING_UNAVAILABLE": 503,
+    "VECTOR_STORE_UNAVAILABLE": 503,
+    "LLM_UNAVAILABLE": 503,
+    "EMBEDDING_FAILED": 502,
+    "LLM_FAILED": 502,
+    "LLM_REFUSED": 502,
 }
 # Every ExtractionError is a problem with the document itself: 422 (decision U5).
 _EXTRACTION_STATUS = 422
@@ -69,7 +82,13 @@ async def _extraction_error(request: Request, error: Exception) -> JSONResponse:
     return problem_response(_EXTRACTION_STATUS, error.code, error.message)
 
 
+async def _answer_error(request: Request, error: Exception) -> JSONResponse:
+    assert isinstance(error, AnswerError)  # noqa: S101 - registered for AnswerError only
+    return problem_response(_ANSWER_STATUS.get(error.code, 500), error.code, error.message)
+
+
 def install_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(ApiError, _api_error)
     app.add_exception_handler(UploadError, _upload_error)
     app.add_exception_handler(ExtractionError, _extraction_error)
+    app.add_exception_handler(AnswerError, _answer_error)

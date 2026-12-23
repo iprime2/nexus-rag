@@ -21,9 +21,39 @@ from pydantic import AnyHttpUrl, Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import URL
 
+from app.generation.models import AssemblySettings
 from app.ingestion.chunking.models import MIN_CHUNK_SIZE, ChunkingSettings
 from app.ingestion.embedding.models import PROVIDER_MAX_INPUTS, EmbeddingSettings
 from app.vectorstore.models import VectorStoreSettings
+
+LlmProvider = Literal["gemini", "anthropic", "openai", "deepseek", "openai_compatible", "fake"]
+FALLBACK_PROVIDERS = frozenset({"gemini", "anthropic", "openai", "deepseek"})
+MAX_FALLBACKS = 2  # GD3: a chain of at most three providers
+# The setting that holds each provider's key (openai_compatible's is optional).
+LLM_KEY_SETTINGS = {
+    "gemini": "gemini_api_key",
+    "anthropic": "anthropic_api_key",
+    "openai": "openai_api_key",
+    "deepseek": "deepseek_api_key",
+}
+
+
+def _parse_fallbacks(raw: str) -> list[tuple[str, str | None]]:
+    """``"anthropic:claude-opus-5-6,deepseek:deepseek-chat"`` → pairs, validated."""
+    pairs: list[tuple[str, str | None]] = []
+    for entry in filter(None, (part.strip() for part in raw.split(","))):
+        provider, _, model = entry.partition(":")
+        if not model:
+            raise ValueError(f"NEXUS_LLM_FALLBACKS entry {entry!r} must be provider:model")
+        if provider not in FALLBACK_PROVIDERS:
+            raise ValueError(
+                f"{provider!r} can't be a fallback provider;"
+                f" use one of {sorted(FALLBACK_PROVIDERS)}"
+            )
+        pairs.append((provider, model))
+    if len(pairs) > MAX_FALLBACKS:
+        raise ValueError(f"NEXUS_LLM_FALLBACKS allows at most {MAX_FALLBACKS} entries")
+    return pairs
 
 
 class Environment(StrEnum):
@@ -178,6 +208,43 @@ class Settings(BaseSettings):
             timeout_seconds=self.qdrant_timeout_seconds,
         )
 
+    # Cited answers (W5, docs/specs/w5-cited-answers.md §2). The budget counts
+    # tokens of passage text; τ is a cosine similarity, calibrated later by EV.
+    context_token_budget: int = Field(default=6000, ge=1)
+    evidence_threshold: float = Field(default=0.30, ge=0.0, le=1.0)
+
+    # The answer model (W5 decisions GD1-GD3, ADR-0007 Amendment 1). Gemini
+    # first; fallbacks as "provider:model" pairs, at most two, tried in order
+    # and only before the first token. The model is required unless "fake".
+    llm_provider: LlmProvider = "gemini"
+    llm_model: str | None = None
+    llm_fallbacks: str = ""  # e.g. "anthropic:claude-opus-5-6,deepseek:deepseek-chat"
+    llm_base_url: str | None = None  # only for openai_compatible (Ollama, vLLM, …)
+    llm_max_output_tokens: int = Field(default=1024, ge=1, le=32_000)
+    # Secrets. Each is needed only if its provider is in the chain.
+    gemini_api_key: SecretStr | None = None
+    anthropic_api_key: SecretStr | None = None
+    deepseek_api_key: SecretStr | None = None
+    llm_api_key: SecretStr | None = None  # openai_compatible; local servers need none
+    # CA2: connect 5 s; first token 20 s per provider within one 30 s budget
+    # for the whole chain; 120 s for the whole answer.
+    llm_connect_timeout_seconds: float = Field(default=5.0, gt=0)
+    llm_first_token_timeout_seconds: float = Field(default=20.0, gt=0)
+    llm_fallback_budget_seconds: float = Field(default=30.0, gt=0)
+    llm_total_timeout_seconds: float = Field(default=120.0, gt=0)
+
+    @property
+    def llm_chain(self) -> list[tuple[str, str | None]]:
+        """(provider, model) in call order: the primary, then the fallbacks."""
+        return [(self.llm_provider, self.llm_model), *_parse_fallbacks(self.llm_fallbacks)]
+
+    @property
+    def assembly(self) -> AssemblySettings:
+        return AssemblySettings(
+            context_token_budget=self.context_token_budget,
+            evidence_threshold=self.evidence_threshold,
+        )
+
     @property
     def chunking(self) -> ChunkingSettings:
         return ChunkingSettings(chunk_size=self.chunk_size, chunk_overlap=self.chunk_overlap)
@@ -187,6 +254,13 @@ class Settings(BaseSettings):
         # Q14: a chunk larger than any batch would fit nowhere. Refuse to start.
         if self.embedding_batch_max_tokens < self.chunk_size:
             raise ValueError("NEXUS_EMBEDDING_BATCH_MAX_TOKENS must be at least NEXUS_CHUNK_SIZE")
+        return self
+
+    @model_validator(mode="after")
+    def _the_best_passage_always_fits(self) -> Self:
+        # W5 spec A5: passages are never cut, so a budget below one chunk could fit nothing.
+        if self.context_token_budget < self.chunk_size:
+            raise ValueError("NEXUS_CONTEXT_TOKEN_BUDGET must be at least NEXUS_CHUNK_SIZE")
         return self
 
     @model_validator(mode="after")
@@ -212,6 +286,37 @@ class Settings(BaseSettings):
             raise ValueError("NEXUS_EMBEDDING_PROVIDER=fake is not allowed in production")
         if self.openai_api_key is None:
             raise ValueError("NEXUS_OPENAI_API_KEY is required in production")
+        return self
+
+    @model_validator(mode="after")
+    def _llm_settings_are_consistent(self) -> Self:
+        _parse_fallbacks(self.llm_fallbacks)  # raises on a malformed list
+        if self.llm_provider == "openai_compatible" and not self.llm_base_url:
+            raise ValueError(
+                "NEXUS_LLM_BASE_URL is required for NEXUS_LLM_PROVIDER=openai_compatible"
+            )
+        if not (
+            self.llm_first_token_timeout_seconds
+            <= self.llm_fallback_budget_seconds
+            <= self.llm_total_timeout_seconds
+        ):
+            raise ValueError("LLM timeouts must nest: first token <= fallback budget <= total")
+        return self
+
+    @model_validator(mode="after")
+    def _production_answers_for_real(self) -> Self:
+        # GD2: a fake answer in production would look real. Every provider of
+        # the chain must be callable at startup, not at the first question.
+        if self.environment is not Environment.PRODUCTION:
+            return self
+        if self.llm_provider == "fake":
+            raise ValueError("NEXUS_LLM_PROVIDER=fake is not allowed in production")
+        if not self.llm_model:
+            raise ValueError("NEXUS_LLM_MODEL is required in production")
+        for provider, _ in self.llm_chain:
+            setting = LLM_KEY_SETTINGS.get(provider)
+            if setting is not None and getattr(self, setting) is None:
+                raise ValueError(f"NEXUS_{setting.upper()} is required in production")
         return self
 
     @model_validator(mode="after")

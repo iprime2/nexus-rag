@@ -41,12 +41,15 @@ from app.auth.service import (
 from app.core.config import Settings, get_settings
 from app.db.session import create_engine, create_sessionmaker
 from app.evaluation.golden_set import validate_golden_set
+from app.generation.service import AnswerError, AnswerService, AnswerSettings
 from app.ingestion.chunking import TiktokenCounter
 from app.ingestion.embedding import EmbeddingError, ProviderError
 from app.ingestion.embedding.factory import create_embedding_provider
 from app.ingestion.extraction import MIME_TYPES_BY_SUFFIX, ExtractionError, extract_document
 from app.ingestion.indexing import IndexingError, IndexResult, index_version
 from app.ingestion.ingest import IngestResult, ingest_file
+from app.llm.factory import create_llm_client
+from app.llm.models import LLMError
 from app.retrieval import SearchError, search
 from app.retrieval.chunks import PostgresChunkReader
 from app.storage.s3 import create_s3_client
@@ -84,6 +87,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     find.add_argument("question")
     find.add_argument("--top-k", type=int, default=5, help="results wanted, 1-10")
+
+    ask = commands.add_parser(
+        "ask", help="answer a question with citations, as an API key's tenant (W5)"
+    )
+    ask.add_argument("question")
+    ask.add_argument("--top-k", type=int, default=5, help="passages searched, 1-10")
 
     golden = commands.add_parser(
         "check-golden-set", help="validate the evaluation question set and print a summary"
@@ -178,6 +187,66 @@ async def run_search(session: AsyncSession, settings: Settings, question: str, t
         snippet = " ".join(hit.content.split())[:160]
         print(f"{rank}. {hit.score:.3f}  {hit.title or '(untitled)'}, {pages}  [{hit.chunk_id}]")
         print(f"   {snippet}")
+    return 0
+
+
+async def run_ask(session: AsyncSession, settings: Settings, question: str, top_k: int) -> int:
+    found = await lookup_api_key(session, read_api_key())
+    if found is None or not found.tenant_active:
+        print("error: invalid, revoked or inactive API key", file=sys.stderr)
+        return 1
+    try:
+        embedder = create_embedding_provider(settings)
+        llm = create_llm_client(settings)
+    except (EmbeddingError, LLMError) as error:
+        print(f"error: {error.code}: {error.message}", file=sys.stderr)
+        return 1
+
+    qdrant = create_client(settings)
+    try:
+        service = AnswerService(
+            embedder=embedder,
+            store=QdrantVectorStore(qdrant, settings.vector_store),
+            chunks=PostgresChunkReader(session),
+            llm=llm,
+            counter=await asyncio.to_thread(TiktokenCounter, settings.tokenizer_encoding),
+            settings=AnswerSettings(
+                dimensions=settings.embedding_dimensions,
+                assembly=settings.assembly,
+                max_output_tokens=settings.llm_max_output_tokens,
+            ),
+        )
+        result = await service.answer(found.context, question, top_k=top_k)
+    except AnswerError as error:
+        print(f"error: {error.code}: {error.message}", file=sys.stderr)
+        return 1
+    finally:
+        await qdrant.close()
+
+    print(result.answer)
+    print()
+    for citation in result.citations:
+        pages = f"p. {citation.page_start}" + (
+            f"-{citation.page_end}" if citation.page_end != citation.page_start else ""
+        )
+        print(f"[{citation.source_id}] {citation.title or '(untitled)'}, {pages}")
+    if result.usage is None:
+        print("(no model call: the documents hold no strong enough evidence)")
+    else:
+        usage = result.usage
+        print(
+            f"model: {usage.provider}/{usage.model} · tokens in {usage.input_tokens}"
+            f" out {usage.output_tokens} · {result.timings_ms.get('total')} ms"
+        )
+    if result.uncited:
+        print("warning: the answer cites no valid source", file=sys.stderr)
+    if result.invalid_citations_removed:
+        print(
+            f"warning: removed {result.invalid_citations_removed} citation(s) to unknown sources",
+            file=sys.stderr,
+        )
+    if result.degraded:
+        print(f"degraded: {', '.join(result.degraded)}", file=sys.stderr)
     return 0
 
 
@@ -279,6 +348,8 @@ async def run(args: argparse.Namespace, settings: Settings) -> int:
 
             elif args.command == "search":
                 return await run_search(session, settings, args.question, args.top_k)
+            elif args.command == "ask":
+                return await run_ask(session, settings, args.question, args.top_k)
         return 0
     finally:
         await engine.dispose()

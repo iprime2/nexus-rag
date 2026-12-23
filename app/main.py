@@ -20,7 +20,7 @@ from fastapi import FastAPI
 from app import __version__
 from app.api.errors import install_error_handlers
 from app.api.middleware.request_context import RequestContextMiddleware
-from app.api.routes import documents, health, me
+from app.api.routes import documents, health, me, query
 from app.core.config import Settings, get_settings
 from app.core.logging import configure_logging
 from app.core.readiness import (
@@ -88,6 +88,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.qdrant = create_client(settings)
     app.state.vector_store = QdrantVectorStore(app.state.qdrant, settings.vector_store)
     app.state.embedding_provider = None
+    app.state.llm_client = None  # created on first use (GD2)
     # Parses uploads in killable child processes (H1, decision U6). Creating it
     # starts nothing; the first upload starts the fork server.
     app.state.extractor = IsolatedExtractor(
@@ -117,4 +118,5 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(health.router)
     app.include_router(me.router)
     app.include_router(documents.router)
+    app.include_router(query.router)
     return app
