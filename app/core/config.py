@@ -233,6 +233,15 @@ class Settings(BaseSettings):
     llm_fallback_budget_seconds: float = Field(default=30.0, gt=0)
     llm_total_timeout_seconds: float = Field(default=120.0, gt=0)
 
+    # Langfuse tracing (GD4, GD4a). Off unless enabled. Captured text (questions,
+    # prompts, answers) leaves our systems, so it is a separate opt-in.
+    # The base URL decides the data region: cloud.langfuse.com is the EU.
+    langfuse_enabled: bool = False
+    langfuse_capture_text: bool = False
+    langfuse_base_url: str = "https://cloud.langfuse.com"
+    langfuse_public_key: str | None = None
+    langfuse_secret_key: SecretStr | None = None
+
     @property
     def llm_chain(self) -> list[tuple[str, str | None]]:
         """(provider, model) in call order: the primary, then the fallbacks."""
@@ -317,6 +326,16 @@ class Settings(BaseSettings):
             setting = LLM_KEY_SETTINGS.get(provider)
             if setting is not None and getattr(self, setting) is None:
                 raise ValueError(f"NEXUS_{setting.upper()} is required in production")
+        return self
+
+    @model_validator(mode="after")
+    def _enabled_tracing_has_its_keys(self) -> Self:
+        # Tracing fails open at run time, so missing keys would go unnoticed.
+        if self.langfuse_enabled and not (self.langfuse_public_key and self.langfuse_secret_key):
+            raise ValueError(
+                "NEXUS_LANGFUSE_ENABLED=true needs NEXUS_LANGFUSE_PUBLIC_KEY and "
+                "NEXUS_LANGFUSE_SECRET_KEY"
+            )
         return self
 
     @model_validator(mode="after")

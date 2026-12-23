@@ -21,10 +21,12 @@ import asyncio
 from collections.abc import AsyncGenerator
 from contextlib import aclosing
 from dataclasses import dataclass
+from datetime import UTC, datetime
 
 import structlog
 
 from app.core.tenancy import TenantContext
+from app.core.tracing import Span, Tracing
 from app.generation.assembly import assemble
 from app.generation.citations import parse_citations
 from app.generation.models import (
@@ -39,7 +41,7 @@ from app.ingestion.embedding import ProviderError as EmbeddingProviderError
 from app.ingestion.embedding.provider import EmbeddingProvider
 from app.llm.chain import LLMClient
 from app.llm.models import Completed, LLMRequest, ProviderError, TextDelta, UsageReport
-from app.llm.prompts import INSUFFICIENT_EVIDENCE_SIGNAL
+from app.llm.prompts import INSUFFICIENT_EVIDENCE_SIGNAL, PROMPT_VERSION
 from app.retrieval import ChunkReader, SearchError, search
 from app.vectorstore import VectorStore
 
@@ -61,6 +63,7 @@ class AnswerError(Exception):
 @dataclass(frozen=True, slots=True)
 class AnswerSettings:
     dimensions: int
+    embedding_model: str  # for the trace only
     assembly: AssemblySettings
     max_output_tokens: int
 
@@ -91,6 +94,7 @@ class Prepared:
     outcome: AssembledPrompt | InsufficientEvidence
     started: float  # loop time, for timings
     retrieval_ms: int
+    trace: Span  # still open: ``stream`` ends it
 
 
 class AnswerService:
@@ -102,6 +106,7 @@ class AnswerService:
         chunks: ChunkReader,
         llm: LLMClient,
         counter: TokenCounter,
+        tracing: Tracing,
         settings: AnswerSettings,
     ) -> None:
         self.embedder = embedder
@@ -109,6 +114,7 @@ class AnswerService:
         self.chunks = chunks
         self.llm = llm
         self.counter = counter
+        self.tracing = tracing
         self.settings = settings
 
     async def prepare(self, tenant: TenantContext, question: str, *, top_k: int = 5) -> Prepared:
@@ -120,27 +126,72 @@ class AnswerService:
                 "INVALID_QUESTION", f"The question must be 1 to {MAX_QUESTION_CHARS} characters."
             )
 
+        trace = self.tracing.query(
+            tenant, text_input=question, metadata={"top_k": top_k, "question_chars": len(question)}
+        )
         try:
-            # One request, no retries: the client can ask again (as the search CLI).
-            ((_, vector),) = await self.embedder.embed([question])
-        except EmbeddingProviderError as error:
-            code = "EMBEDDING_UNAVAILABLE" if error.retryable else "EMBEDDING_FAILED"
-            raise AnswerError(code, "The question could not be embedded.") from error
+            outcome = await self._retrieve(tenant, question, top_k, trace)
+        except BaseException as error:
+            trace.end(error)
+            raise
+        return Prepared(outcome, started, _ms(loop.time() - started), trace)
 
-        try:
-            results = await search(
-                self.store,
-                self.chunks,
-                tenant,  # the tenant filter: from the credential, never from the request
-                vector,
-                top_k=top_k,
-                dimensions=self.settings.dimensions,
+    async def _retrieve(
+        self, tenant: TenantContext, question: str, top_k: int, trace: Span
+    ) -> AssembledPrompt | InsufficientEvidence:
+        with trace.step(
+            "embed_question", "embedding", text_input=question, model=self.settings.embedding_model
+        ) as step:
+            step.record(usage_details={"input": self.counter.count(question)})
+            try:
+                # One request, no retries: the client can ask again (as the search CLI).
+                ((_, vector),) = await self.embedder.embed([question])
+            except EmbeddingProviderError as error:
+                code = "EMBEDDING_UNAVAILABLE" if error.retryable else "EMBEDDING_FAILED"
+                raise AnswerError(code, "The question could not be embedded.") from error
+
+        with trace.step("search", "retriever", text_input=question) as step:
+            try:
+                results = await search(
+                    self.store,
+                    self.chunks,
+                    tenant,  # the tenant filter: from the credential, never from the request
+                    vector,
+                    top_k=top_k,
+                    dimensions=self.settings.dimensions,
+                )
+            except SearchError as error:
+                raise AnswerError(error.code, error.message) from error
+            step.record(
+                metadata={
+                    "hits": [
+                        {"chunk_id": str(r.chunk_id), "score": round(r.score, 4)} for r in results
+                    ]
+                }
             )
-        except SearchError as error:
-            raise AnswerError(error.code, error.message) from error
 
-        outcome = assemble(question, results, settings=self.settings.assembly, counter=self.counter)
-        return Prepared(outcome, started, _ms(loop.time() - started))
+        with trace.step("assemble_prompt") as step:
+            outcome = assemble(
+                question, results, settings=self.settings.assembly, counter=self.counter
+            )
+            if isinstance(outcome, InsufficientEvidence):
+                step.record(
+                    metadata={"evidence_gate": outcome.reason, "best_score": outcome.best_score}
+                )
+            else:
+                step.record(
+                    text_output=outcome.user_message,
+                    metadata={
+                        "sources": {
+                            s.source_id: [str(c) for c in s.chunk_ids]
+                            for s in outcome.sources.values()
+                        },
+                        "passages_used": outcome.passages_used,
+                        "passages_dropped": outcome.passages_dropped,
+                        "context_tokens": outcome.context_tokens,
+                    },
+                )
+        return outcome
 
     async def answer(self, tenant: TenantContext, question: str, *, top_k: int = 5) -> Answer:
         """Both phases at once (the CLI). The API calls them separately, to
@@ -164,26 +215,55 @@ class AnswerService:
         model's raw text; an invalid citation can't be taken back once sent, so
         it is only removed in ``Answer.answer`` (B3).
         """
-        loop = asyncio.get_running_loop()
-        prompt = prepared.outcome
-        if isinstance(prompt, InsufficientEvidence):
-            logger.info("answer.evidence_gate", reason=prompt.reason, best_score=prompt.best_score)
-            yield INSUFFICIENT_EVIDENCE_TEXT
-            yield Answer(
-                answer=INSUFFICIENT_EVIDENCE_TEXT,
-                insufficient_evidence=True,
-                citations=(),
-                invalid_citations_removed=0,
-                uncited=False,
-                usage=None,
-                degraded=(),
-                timings_ms={
-                    "retrieval": prepared.retrieval_ms,
-                    "total": _ms(loop.time() - prepared.started),
+        # Ends the trace on every way out: an error, a cancelled request, or a
+        # client that left (GeneratorExit). A finished answer ends it itself.
+        with prepared.trace as trace:
+            if isinstance(prepared.outcome, InsufficientEvidence):
+                answer = self._gated(prepared, prepared.outcome)
+                yield answer.answer
+            else:
+                async with aclosing(self._generate(tenant, prepared, prepared.outcome)) as items:
+                    async for item in items:
+                        if isinstance(item, Answer):
+                            answer = item
+                        else:
+                            yield item
+            trace.record(
+                text_output=answer.answer,
+                metadata={
+                    "insufficient_evidence": answer.insufficient_evidence,
+                    "degraded": list(answer.degraded),
+                    "timings_ms": answer.timings_ms,
                 },
             )
-            return
+            # Before the last yield: ``complete`` stops reading there, which
+            # would otherwise look like a client that left.
+            trace.end()
+            yield answer
 
+    @staticmethod
+    def _gated(prepared: Prepared, gate: InsufficientEvidence) -> Answer:
+        logger.info("answer.evidence_gate", reason=gate.reason, best_score=gate.best_score)
+        loop = asyncio.get_running_loop()
+        return Answer(
+            answer=INSUFFICIENT_EVIDENCE_TEXT,
+            insufficient_evidence=True,
+            citations=(),
+            invalid_citations_removed=0,
+            uncited=False,
+            usage=None,
+            degraded=(),
+            timings_ms={
+                "retrieval": prepared.retrieval_ms,
+                "total": _ms(loop.time() - prepared.started),
+            },
+        )
+
+    async def _generate(
+        self, tenant: TenantContext, prepared: Prepared, prompt: AssembledPrompt
+    ) -> AsyncGenerator[str | Answer]:
+        """Call the model: its text in pieces, then the checked ``Answer``."""
+        loop = asyncio.get_running_loop()
         request = LLMRequest(
             system=prompt.system_prompt,
             user=prompt.user_message,
@@ -195,34 +275,62 @@ class AnswerService:
         usage_report = UsageReport(input_tokens=None, output_tokens=None)
         first_token: float | None = None
         completed: Completed | None = None
-        # aclosing: an early exit (an error below, a cancelled request) closes
-        # the chain's stream at once, which cancels the provider's HTTP call.
-        async with aclosing(self.llm.stream(request)) as events:
-            async for event in events:
-                if isinstance(event, TextDelta):
-                    first_token = first_token or loop.time()
-                    parts.append(event.text)
-                    if not holding:
-                        yield event.text
-                        continue
-                    held += event.text
-                    if not _may_be_signal(held):
-                        holding = False
-                        yield held
-                elif isinstance(event, UsageReport):
-                    usage_report = event
-                elif isinstance(event, ProviderError):
-                    code = "LLM_UNAVAILABLE" if event.retryable else "LLM_FAILED"
-                    raise AnswerError(code, "The answer model failed.")
-                else:
-                    completed = event
-        if completed is None:
-            raise AnswerError("LLM_FAILED", "The answer model stopped without finishing.")
-        if completed.stop_reason == "refusal":
-            # A declined answer, even partial, is discarded, never shown as an answer.
-            raise AnswerError("LLM_REFUSED", "The answer model declined this question.")
+        with prepared.trace.step(
+            "generation",
+            "generation",
+            text_input={"system": prompt.system_prompt, "user": prompt.user_message},
+            model=self.llm.providers[0].model,
+            model_parameters={"max_output_tokens": request.max_output_tokens},
+            metadata={
+                "prompt_version": PROMPT_VERSION,
+                "chain": [provider.name for provider in self.llm.providers],
+            },
+        ) as step:
+            # aclosing: an early exit (an error below, a cancelled request) closes
+            # the chain's stream at once, which cancels the provider's HTTP call.
+            async with aclosing(self.llm.stream(request)) as events:
+                async for event in events:
+                    if isinstance(event, TextDelta):
+                        if first_token is None:
+                            first_token = loop.time()
+                            step.record(completion_start_time=datetime.now(UTC))
+                        parts.append(event.text)
+                        if not holding:
+                            yield event.text
+                            continue
+                        held += event.text
+                        if not _may_be_signal(held):
+                            holding = False
+                            yield held
+                    elif isinstance(event, UsageReport):
+                        usage_report = event
+                    elif isinstance(event, ProviderError):
+                        code = "LLM_UNAVAILABLE" if event.retryable else "LLM_FAILED"
+                        raise AnswerError(code, "The answer model failed.")
+                    else:
+                        completed = event
+            if completed is None:
+                raise AnswerError("LLM_FAILED", "The answer model stopped without finishing.")
+            tokens = {"input": usage_report.input_tokens, "output": usage_report.output_tokens}
+            step.record(
+                text_output="".join(parts),
+                model=completed.model,  # the one that answered, which can be a fallback
+                usage_details={kind: count for kind, count in tokens.items() if count is not None},
+                metadata={"provider": completed.provider, "stop_reason": completed.stop_reason},
+            )
+            if completed.stop_reason == "refusal":
+                # A declined answer, even partial, is discarded, never shown as an answer.
+                raise AnswerError("LLM_REFUSED", "The answer model declined this question.")
 
-        parsed = parse_citations("".join(parts), prompt.sources)
+        with prepared.trace.step("citation_check") as step:
+            parsed = parse_citations("".join(parts), prompt.sources)
+            step.record(
+                metadata={
+                    "cited": [citation.source_id for citation in parsed.citations],
+                    "invalid_citations_removed": parsed.invalid_citations_removed,
+                    "uncited": parsed.uncited,
+                }
+            )
         self._log_citation_problems(tenant, parsed.invalid_citations_removed, parsed.uncited)
         if parsed.insufficient_evidence:
             yield INSUFFICIENT_EVIDENCE_TEXT

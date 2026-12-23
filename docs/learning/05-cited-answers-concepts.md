@@ -116,6 +116,28 @@ The trace is tagged with `request_id` and `tenant_id`; EV later attaches scores 
 
 **NestJS analogy:** like an APM interceptor (Datadog, OpenTelemetry) that records spans, but LLM-aware: prompts, outputs, tokens and cost.
 
+### How S7 builds it (2026-12-23)
+```mermaid
+flowchart LR
+  A[AnswerService<br/>one trace, one span per step] --> B[Tracing / Span<br/>app/core/tracing.py<br/>catches every SDK error]
+  B --> C[(queue in memory<br/>max 2,048 spans)]
+  C -->|background thread, batches| D[Langfuse]
+```
+
+| Trap | What goes wrong | What we do | Test |
+|---|---|---|---|
+| A bug or error inside the SDK | A tracing problem becomes a failed answer | Every SDK call is guarded: logged once, never raised | `test_a_broken_tracer_never_breaks_an_answer` |
+| Langfuse accepts the connection but never replies | The SDK's own flush has no time limit, so a deploy hangs at shutdown | The flush runs in a daemon thread; we wait 5 s, then leave | `test_langfuse_that_never_answers…` |
+| Customer text slips into a "harmless" field | Text leaves although capture is off | Text may only be passed as `text_input` / `text_output`, dropped unless capture is on; errors send their code, never their message | `test_customer_text_leaves_only_when_capture_is_on` |
+| Relying on the "current span" | A streamed answer runs across tasks, so spans lose their parent | Each span is created from its parent object | `test_one_trace_per_question…` |
+| The SDK registers a process-wide OpenTelemetry provider | Other libraries' spans could be sent to Langfuse too | We pass our own private provider | `test_the_global_opentelemetry_provider…` |
+| The client leaves mid-answer | It looks like an error, or the trace never ends | `WARNING` with `cancelled` | `test_a_client_that_leaves…` |
+| Enabled, but a key is missing | Fail-open hides it: no traces, no error | The app refuses to start | `test_enabled_without_keys…` |
+
+**Fail open at run time, fail fast at startup:** an outage is temporary and must not hurt users; a wrong setting is permanent and must be seen at once.
+
+**What S7 does not do:** a failed fallback attempt has no span of its own (the trace shows the chain and which provider answered; the attempts are in the logs under the same `request_id`), and embedding calls made while indexing documents are not traced.
+
 ## Check-question results (honest record)
 | # | Question | Owner's answer | Result |
 |---|---|---|---|

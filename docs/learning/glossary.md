@@ -77,6 +77,9 @@ See `docs/PROJECT_STATUS.md` and [ADR-0014](../adr/0014-revised-v1-schedule.md) 
 | Faithfulness | — | Generation metric: is every claim in the answer supported by the retrieved chunks? |
 | Ragas | — | An open-source library of RAG evaluation metrics |
 | Langfuse | — | An open-source tool that records (traces) each LLM call: input, output, time, cost |
+| Trace / span | — | A trace is the record of one request; a span is one timed step inside it (search, model call) |
+| OTel | OpenTelemetry | The open standard and library for traces that the Langfuse SDK is built on |
+| Fail open | — | If a helper system (tracing) fails, the main work continues without it. The opposite, fail closed, is right for authorization |
 
 ## Engineering terms
 | Term | Stands for | Meaning |

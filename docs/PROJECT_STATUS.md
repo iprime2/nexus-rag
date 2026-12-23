@@ -98,11 +98,12 @@ Cut line: [ADR-0013](adr/0013-portfolio-v1-cut-line.md); dates revised by [ADR-0
 - The cloud development container can run Docker (started manually), but image builds there need the sandbox proxy's CA mounted as a build secret. This is a sandbox-only workaround, not part of the committed Dockerfile.
 
 - H1 parses uploads inside the API process's child processes (inline until H2). Limits are set (50 MiB, 120 s upload, 60 s and 1 GiB per parse, 2 parses at once) but **not load-tested** (Phase 7), so no capacity claim.
+- W5b tracing: traces are lost, not retried later, if Langfuse is down or the 2,048-span queue is full. Failed fallback attempts and document-indexing embeddings are in the logs only. Deleting a tenant must also delete its Langfuse traces (Q31; no tenant deletion exists yet).
 - W5b: the question's embedding and search run **before** the stream opens, so their errors keep a real HTTP status. No `: ping` covers that part: with the 30 s embedding timeout, a proxy that cuts connections idle for less than that could close a slow one.
 - H1: the loser of two identical uploads at once leaves an orphaned object in S3 (accepted in W2b, cleanable later).
 
 ## Next recommended steps
-1. **W5** (target Sat 2027-01-02): W5a (JSON answers) merged in #42. W5b: SSE streaming (S6) built; next Langfuse tracing (S7), then the live smoke test (keys through the secure form, never in chat). Then EV, aiming for the 2027-01-04 checkpoint. W4 (l3-3) merged 2026-12-21; mark it done in the tracker (and l3-1, l3-2 if not yet). Tracker IDs follow the 2026-12-21 renumbering.
+1. **W5** (target Sat 2027-01-02): W5a (JSON answers) merged in #42. W5b: SSE streaming (S6) and Langfuse tracing (S7, off by default) built; not yet run against a real Langfuse project; next the live smoke test (keys through the secure form, never in chat). Then EV, aiming for the 2027-01-04 checkpoint. W4 (l3-3) merged 2026-12-21; mark it done in the tracker (and l3-1, l3-2 if not yet). Tracker IDs follow the 2026-12-21 renumbering.
 2. Follow-up (not scheduled, owner decision 2026-12-17): detect low-quality (garbled) text pages in W1 and flag them; re-OCR after v1.
 3. Evidence-gated ideas (owner decision 2026-12-21, from an interview reel; see `docs/learning/rag-interview-questions.md`): a semantic answer cache keyed by tenant and permissions, routing simple questions to a smaller model (data from Phase 4), and a claim-level groundedness check (if EV faithfulness shows a need). Not scheduled; no change to Phase 3 dates.
 4. Still open from 2026-11-25: verify each AC's active/cancelled status on the FAA AC index; protect `main` (require both CI checks); keep answering ⭐ defense questions (2–3 per session).

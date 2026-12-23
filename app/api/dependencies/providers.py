@@ -67,8 +67,10 @@ async def get_answer_service(request: Request, session: DbSession) -> AnswerServ
         chunks=PostgresChunkReader(session),
         llm=llm_client(request, settings),
         counter=await token_counter(request, settings),
+        tracing=request.app.state.tracing,
         settings=AnswerSettings(
             dimensions=settings.embedding_dimensions,
+            embedding_model=settings.embedding_model,
             assembly=settings.assembly,
             max_output_tokens=settings.llm_max_output_tokens,
         ),
