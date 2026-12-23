@@ -77,10 +77,11 @@ warn_required_dynamic_aliases = true
 testpaths = ["tests"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
-addopts = ["--strict-markers", "--strict-config", "-ra", "-m", "not integration"]
+addopts = ["--strict-markers", "--strict-config", "-ra", "-m", "not integration and not live"]
 # Integration tests are skipped by default; run them with: uv run pytest -m integration
 markers = [
     "integration: needs real services (Postgres, Redis, Qdrant, S3)",
+    "live: calls a real answer model; costs money, needs a key, never runs in CI",
 ]
 
 [tool.coverage.run]
