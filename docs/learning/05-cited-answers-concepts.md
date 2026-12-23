@@ -149,6 +149,31 @@ flowchart LR
 | Thinking and usage | Gemini's `completion_tokens` leaves thinking out: 7 reported, 3,080 generated | Fixed: output tokens = total − prompt. Otherwise the cost in Langfuse is far too low |
 | Time to first token | 21 short calls from the cloud container: 0.3 to 5.0 s; 9 under 1.2 s, 8 over 3 s. Not tied to the first call or the question | It varies between calls (provider or network, not separated). Well inside our 20 s first-token timeout. Too few calls for a percentile, so no latency claim |
 
+### The first run with everything real (2026-12-23)
+Upload → OpenAI embeddings → Qdrant → Gemini → Langfuse, over HTTP, with two tenants and two short made-up documents:
+
+| Checked | Result |
+|---|---|
+| Cited answer, JSON and streamed | Correct, citing the right document; 0.8 to 1.0 s in total |
+| Same question from two tenants | Each got only its own document's answer (50 and 25 flight hours) |
+| Not in the document (take-off weight) | Refused by the model |
+| Off topic (football) | Refused by the evidence gate, no model call |
+| "When is a battery too weak to keep using?" | **Wrongly refused by the gate:** the document answers it, but scored 0.275, below τ = 0.30 |
+| Traces | Langfuse accepted them (HTTP 200) with text capture off |
+
+**Why the battery question failed.** The short document became **one chunk covering five topics**, so its vector is an average of all five. Cosine scores for the same questions against the whole document and against its best single section:
+
+| Question | Answer in the document? | Whole document | Best section |
+|---|---|---|---|
+| Battery too weak | yes | **0.281** | 0.540 |
+| Worn tyres | yes | 0.320 | 0.488 |
+| Engine oil | yes | 0.438 | 0.605 |
+| Take-off weight | no | **0.334** | 0.272 |
+| Propeller balancing | no | **0.336** | 0.267 |
+| Football world cup | no | 0.020 | 0.066 |
+
+With one big chunk, **no threshold separates the two groups**: an unanswerable question (0.336) scores higher than an answerable one (0.281). With one chunk per section, any τ between 0.28 and 0.48 would. Ten questions on one made-up page prove nothing about the FAA files; that is what EV measures.
+
 ### Does more thinking give better answers? (measured for R6, 2026-12-23)
 `gemini-3.5-flash-lite` with our system prompt and three small questions, using a 4,096 limit so nothing was cut off:
 
