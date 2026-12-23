@@ -138,6 +138,17 @@ flowchart LR
 
 **What S7 does not do:** a failed fallback attempt has no span of its own (the trace shows the chain and which provider answered; the attempts are in the logs under the same `request_id`), and embedding calls made while indexing documents are not traced.
 
+## S8: the first real model call (2026-12-23)
+`pytest -m live` with `gemini-3.5-flash-lite`: **2 of 2 passed**. The oil question was answered "every 50 flight hours [S1]"; the take-off-weight question was refused as not in the sources. Real: prompt, Gemini call, streaming, citation checks. Fake: embeddings, Qdrant, Postgres.
+
+**Why a hand-run test at all?** The fake model only behaves the way we *believe* a provider behaves. The real call showed two things no fake would:
+
+| Measured | Result | Consequence |
+|---|---|---|
+| Thinking and the output limit | At high effort, 979 hidden + 41 visible tokens hit the 1,024 limit; the answer was cut off (`answer_truncated`) | With a model that thinks more by default, raise `NEXUS_LLM_MAX_OUTPUT_TOKENS` or add a thinking-level setting **before** using it |
+| Thinking and usage | Gemini's `completion_tokens` leaves thinking out: 7 reported, 3,080 generated | Fixed: output tokens = total − prompt. Otherwise the cost in Langfuse is far too low |
+| Time to first token | 21 short calls from the cloud container: 0.3 to 5.0 s; 9 under 1.2 s, 8 over 3 s. Not tied to the first call or the question | It varies between calls (provider or network, not separated). Well inside our 20 s first-token timeout. Too few calls for a percentile, so no latency claim |
+
 ## Check-question results (honest record)
 | # | Question | Owner's answer | Result |
 |---|---|---|---|

@@ -114,9 +114,12 @@ class OpenAICompatibleProvider:
         try:
             async for chunk in stream:
                 if chunk.usage is not None:  # the last chunk, with no choices
+                    # Gemini reports hidden thinking tokens only in the total, but
+                    # bills them as output. OpenAI already counts them as completion.
+                    generated = chunk.usage.total_tokens - chunk.usage.prompt_tokens
                     usage = UsageReport(
                         input_tokens=chunk.usage.prompt_tokens,
-                        output_tokens=chunk.usage.completion_tokens,
+                        output_tokens=max(chunk.usage.completion_tokens, generated),
                     )
                 for choice in chunk.choices:
                     if choice.delta.content:

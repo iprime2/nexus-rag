@@ -80,6 +80,9 @@ See `docs/PROJECT_STATUS.md` and [ADR-0014](../adr/0014-revised-v1-schedule.md) 
 | Trace / span | — | A trace is the record of one request; a span is one timed step inside it (search, model call) |
 | OTel | OpenTelemetry | The open standard and library for traces that the Langfuse SDK is built on |
 | Fail open | — | If a helper system (tracing) fails, the main work continues without it. The opposite, fail closed, is right for authorization |
+| Smoke test | — | A quick check that the whole path works at all, not that every detail is right |
+| Thinking tokens | — | Hidden tokens a model generates before its visible answer; billed as output and counted in the output limit |
+| TTFT | Time to first token | How long the user waits before the first word appears |
 
 ## Engineering terms
 | Term | Stands for | Meaning |
