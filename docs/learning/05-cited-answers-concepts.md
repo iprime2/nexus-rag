@@ -175,6 +175,13 @@ flowchart LR
 | R5: browser closed halfway | The backend keeps sending, notices nobody is there and stops; the model generates the full answer anyway; the trace is stored | **Partly.** Right: our side stops, and a trace is stored. Correction: we also **close the Gemini connection**, so we don't wait for or read the rest. The trace says `cancelled` (a warning, not an error) and has no token count, because usage arrives last |
 | R6: Hydrogen at high with a 1,024 limit | Use medium; without thinking the answers won't be good | **Partly.** Medium matches Google's advice for document Q&A. Missing: users would see cut-off answers, and medium alone doesn't fix that (up to 1,143 tokens measured), so the limit must rise too. "No thinking means bad answers" was not true in our small test |
 
+**Defense D4–D6 (2026-12-23)**
+| # | Owner's answer | Result |
+|---|---|---|
+| D4: pings with `wait_for(anext(events), 15)` | Didn't find the bug; suggested showing the model's thinking to the user while it works | **Answer given.** The timeout **cancels** the model call. Run for real: one ping, then the stream breaks and the answer never comes. Ours keeps the source in its own task. The idea is good, for a different problem (noted in PROJECT_STATUS) |
+| D5: Gemini fails halfway | The browser keeps the half answer; offer a retry button | **Correct.** Added: the last event is `error` with the problem object. The status can't be 503 because 200 was sent before the first word. Show the button only when the object's `status` is 503, and don't present the half answer as an answer |
+| D6: no customer text at Langfuse, still debuggable | Two switches; keep references instead of text | **Correct.** Both switches exist (GD4a). Limit: chunk IDs lead back to the passages, but the question and answer are stored nowhere, so debugging needs the user to report them with the `request_id` |
+
 ## Check-question results (honest record)
 | # | Question | Owner's answer | Result |
 |---|---|---|---|
@@ -196,6 +203,7 @@ Anthropic has no embeddings API (its docs point to a partner, Voyage AI), so emb
 |---|---|---|---|
 | GD1 | Answer LLM | **Claude**, default model `claude-opus-5-6`; model set by `NEXUS_LLM_MODEL` | Owner choice (2026-12-22). Opus 5.6 needs the account on 30-day data retention |
 | GD1 (revised) | Answer LLM order | **Gemini primary**, then Claude, DeepSeek, OpenAI as fallbacks; replaces GD1's Claude default | Owner decision (2026-12-22): Google AI Studio API credits available. Adapter approach, ADR-0007 change and fallback limits still to decide |
+| GD1b | Which Gemini model | **`gemini-3.5-flash-lite`** for now, not `gemini-4-hydrogen` | Owner decision (2026-12-23): cheapest, and it passed the live smoke test at its default (minimal) thinking. EV can compare it with stronger models later |
 | GD1a | Provider must be switchable | `NEXUS_LLM_PROVIDER` picks the adapter; no code change to switch | Owner requirement (2026-12-22): switch later to OpenAI or a free provider |
 | GD2 | How the provider switches | Three values of `NEXUS_LLM_PROVIDER`: `anthropic` (official `anthropic` SDK), `openai_compatible` + `NEXUS_LLM_BASE_URL` (the `openai` SDK; covers OpenAI, DeepSeek, Ollama, OpenRouter, Groq), `fake` (tests only; production refuses it, like VD7). Each adapter declares its capabilities; unsupported options are rejected, never dropped | Owner approved (2026-12-22). Two adapters cover every vendor; Claude keeps its own for thinking effort and refusals. Lets EV compare models by changing one setting |
 | GD2 (amended) | Provider names | `NEXUS_LLM_PROVIDER` = `anthropic` · `openai` · `deepseek` · `openai_compatible` · `fake`. `openai` and `deepseek` are presets of the OpenAI-compatible adapter (known address, their own key setting); `openai_compatible` takes `NEXUS_LLM_BASE_URL` for any other vendor (Gemini, Groq, OpenRouter, Ollama) | Owner request (2026-12-22). Presets avoid typing base URLs for the common vendors; one adapter still covers them all |
