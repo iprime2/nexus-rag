@@ -1,7 +1,8 @@
 # EV retrieval metrics spec (recall@k and MRR)
 
-- **Status:** Draft, waiting for the owner's approval (2026-12-24)
+- **Status:** Approved by the owner (2026-12-24)
 - **Authorship:** the **owner** specified the position scores and the not-found rule for MRR (S2), that a page range containing the needed page is a hit (S4) and that unanswerable questions are left out (S5); S4 and S5 followed Claude's recommendation. The owner **chose** the 20/10 split (EV1). Claude gave the answers to S1 (the owner first scored recall by position: 3/5) and to which position counts in S3 (the owner saw that a page can appear twice). Claude added rules 4, 6 and 7 and wrote the text. See [ownership.md](../learning/ownership.md).
+- **Code:** `app/evaluation/metrics.py` · **Tests:** `tests/unit/test_metrics.py`
 - **Lessons:** [06-evaluation-concepts.md](../learning/06-evaluation-concepts.md), sections 7 to 9
 
 ## 1. Purpose
