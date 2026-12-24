@@ -158,6 +158,16 @@ flowchart LR
 - **It was tested by breaking search on purpose:** 3 results instead of 5, reversed order, best result lost, wrong distance measure. All four turned it red.
 - **A bug it helped find:** a test that left rows behind made another test fail, but only in some orders. The cleanup now runs after every integration test.
 
+## 13. Review gate (2026-12-24)
+
+The owner asked for the full answers, so all three are recorded as **answer given**.
+
+| # | Question | Answer |
+|---|---|---|
+| R7 | Needed page 9; results are pages 1, 9, 4, 9, 2 | Recall@5 = 1 (found, counted once). Reciprocal rank = 1/2 (stops at the first hit, position 2) |
+| R8 | Gemini is down for 3 of 20 questions | They are errors, not refusals. They are left out of the answer scores, the report says INCOMPLETE and the command exits with 1, so the scores must not be quoted. Their searches ran, so they still count for recall and MRR |
+| R9 | Reversed results changed MRR, not recall | The same five results are there, so recall is unchanged. The right page moved from the top to the bottom, so MRR fell |
+
 ## Exercises
 1. Open `datasets/faa/manifest.csv`. Change one character of a checksum and run `uv run python -m scripts.fetch_faa_dataset --offline`. What does it report? Undo the change.
 2. Write one `unanswerable` question for the FAA corpus as a golden-set line, and run `uv run python -m app.cli check-golden-set` on it. (Don't commit it yet.)
