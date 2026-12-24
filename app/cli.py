@@ -135,8 +135,10 @@ def run_check_golden_set(path: Path, manifest: Path) -> int:
     verified = sum(q.is_verified for q in questions)
     by_type = Counter(q.type for q in questions)
     by_author = Counter(q.written_by for q in questions)
+    by_split = Counter(q.split for q in questions)
     print(f"{len(questions)} questions: {verified} verified, {len(questions) - verified} draft")
     print("by type: " + (", ".join(f"{t}: {n}" for t, n in sorted(by_type.items())) or "-"))
+    print(f"split: tuning {by_split['tuning']}, final check {by_split['final']}")
     print(f"written by owner: {by_author['owner']}, claude: {by_author['claude']}")
     return 1 if errors else 0
 

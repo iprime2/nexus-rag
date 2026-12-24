@@ -1,6 +1,7 @@
 """Tests for the golden-set format checker (app/evaluation/golden_set.py)."""
 
 import json
+from collections import Counter
 from pathlib import Path
 from typing import Any
 
@@ -22,6 +23,7 @@ def question(**overrides: Any) -> dict[str, Any]:
         "evidence": [{"doc_id": "AC 43-9D", "page": 5, "quote": "exact sentence"}],
         "written_by": "owner",
         "verified_on": "2026-12-15",
+        "split": "tuning",
     }
     q.update(overrides)
     return q
@@ -144,3 +146,32 @@ def test_cli_prints_a_summary_and_fails_on_errors(
 
     path.write_text("{oops\n")
     assert cli_main(["check-golden-set", str(path)]) == 1
+
+
+def test_every_question_must_say_which_split_it_is_in() -> None:
+    row = question()
+    del row["split"]
+
+    _, errors = check(row, question(id="q002", split="practice"))
+
+    # No default: a forgotten label must not slip into the tuning set unnoticed.
+    assert [e.split(":")[0] for e in errors] == ["line 1", "line 2"]
+    assert all("split" in e for e in errors)
+
+
+def test_the_committed_set_keeps_the_agreed_split() -> None:
+    # EV1 (docs/specs/ev-retrieval-metrics.md §5): moving a final question into tuning is a
+    # decision, not an edit. This test makes it visible.
+    lines = Path("eval/golden_set.jsonl").read_text(encoding="utf-8").splitlines()
+    counts = Counter((q["type"], q["split"]) for q in map(json.loads, lines))
+
+    assert counts == {
+        ("factual", "tuning"): 7,
+        ("factual", "final"): 4,
+        ("superseded", "tuning"): 4,
+        ("superseded", "final"): 2,
+        ("exact_term", "tuning"): 5,
+        ("exact_term", "final"): 2,
+        ("unanswerable", "tuning"): 4,
+        ("unanswerable", "final"): 2,
+    }

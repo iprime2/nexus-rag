@@ -52,6 +52,8 @@ They do **not** judge the written answer, the citations or refusals. Those are s
 | exact_term | 5 | 2 |
 | unanswerable | 4 | 2 |
 
+The final questions were picked by rule, not by hand: within each type, the ids whose SHA-256 hash sorts first (q006, q007, q009, q010, q016, q017, q019, q024, q026, q028).
+
 Settings are tried on the tuning questions only. The final check runs once at the end, with today's settings and with the chosen ones. With 8 answerable final questions, one question is worth 12.5 points of recall, so small differences there mean nothing.
 
 ## 6. Build plan

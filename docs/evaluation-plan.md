@@ -27,11 +27,12 @@ File: [`eval/golden_set.jsonl`](../eval/golden_set.jsonl), one question per line
 | `evidence` | `[{doc_id, page, quote}]`: where the answer is written; `doc_id` must be in `datasets/faa/manifest.csv` |
 | `written_by` | `owner` or `claude` (honest attribution) |
 | `verified_on` | Date the owner checked the answer against the page; `null` = **draft**, skipped by eval runs |
+| `split` | `tuning` (used to try settings) or `final` (the sealed exam, run once at the end); see the [metric spec §5](specs/ev-retrieval-metrics.md) |
 | `notes` | Optional |
 
 Example line:
 ```json
-{"id": "q001", "type": "factual", "question": "What must a maintenance record entry contain?", "answerable": true, "expected_answer": "…", "evidence": [{"doc_id": "AC 43-9D", "page": 5, "quote": "…"}], "written_by": "owner", "verified_on": "2026-12-15"}
+{"id": "q001", "type": "factual", "question": "What must a maintenance record entry contain?", "answerable": true, "expected_answer": "…", "evidence": [{"doc_id": "AC 43-9D", "page": 5, "quote": "…"}], "written_by": "owner", "verified_on": "2026-12-15", "split": "tuning"}
 ```
 
 ### Question types (mapped to the customer requirements)
