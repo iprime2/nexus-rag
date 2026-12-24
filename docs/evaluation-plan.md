@@ -63,12 +63,12 @@ The metric *functions* are core logic: the owner writes their spec when we build
 
 | Metric | Layer | Definition | How it's computed |
 |---|---|---|---|
-| **Hit@5** | Retrieval | % of answerable questions where an evidence `(doc_id, page)` is among the top-5 retrieved chunks | Automatic |
+| **Recall@5 and MRR** | Retrieval | Is an evidence `(doc_id, page)` among the top-5 retrieved chunks, and how near the top ([spec](specs/ev-retrieval-metrics.md)); recall@5 was called Hit@5 in the first plan | Automatic |
 | **Citation correctness** | Generation | % of answers whose citations include an evidence page | Automatic |
 | **Refusal correctness** | Generation | Unanswerable: % correctly refused. Answerable: % wrongly refused. Both are reported. | Automatic (refusal is a structured field in the answer) |
 | **Superseded avoidance** | Generation | % of `superseded` answers that cite no cancelled document | Automatic |
 | **Answer correctness** | Generation | correct / partial / wrong against `expected_answer` | Owner grades the baseline by hand; later an LLM judge (RAGAS), calibrated against the owner's grades |
-| **Latency p50 / p95** | System | End-to-end `ask` time, plus time per stage | Automatic |
+| **Latency p50 / p95** | System | End-to-end `ask` time; time per stage is in the traces (Langfuse) | Automatic |
 
 ## 4. Reports
 - Saved as `eval/reports/<date>-<label>.md`, never edited after the run.

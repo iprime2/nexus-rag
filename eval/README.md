@@ -17,3 +17,14 @@ The format, question types, metrics and process are in [docs/evaluation-plan.md]
    uv run python -m app.cli check-golden-set
    ```
    It lists every problem with its line number, then a summary (verified vs. draft, by type, by author).
+
+## Running an evaluation
+The tenant must hold exactly the five guides, chunked with today's settings; the command checks this by file checksum before any paid call.
+
+```bash
+uv run python -m app.cli evaluate --label baseline
+```
+
+It asks for that tenant's API key, asks the 20 tuning questions through the same code the API uses, and writes `reports/<date>-<label>.md`. A report is never overwritten. If any question ended in an error, the report is marked INCOMPLETE and the command exits with 1.
+
+`--split final` is the sealed exam: run it once, after the settings are chosen.

@@ -7,6 +7,7 @@
     uv run python -m app.cli ingest path/to/file.pdf --tenant acme
     uv run python -m app.cli search "how often are rivets inspected?" --top-k 5
     uv run python -m app.cli check-golden-set [eval/golden_set.jsonl]
+    uv run python -m app.cli evaluate --label baseline
 
 In Docker Compose: ``docker compose exec api python -m app.cli …``.
 
@@ -22,12 +23,15 @@ import argparse
 import asyncio
 import csv
 import getpass
+import subprocess
 import sys
 import uuid
 from collections import Counter
 from collections.abc import Sequence
+from datetime import UTC, datetime
 from pathlib import Path
 
+from qdrant_client import AsyncQdrantClient
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -39,18 +43,25 @@ from app.auth.service import (
     revoke_api_key,
 )
 from app.core.config import Settings, get_settings
-from app.core.tracing import create_tracing
+from app.core.tracing import Tracing, create_tracing
 from app.db.session import create_engine, create_sessionmaker
+from app.evaluation.corpus import CorpusError, ManifestDocument, load_corpus
 from app.evaluation.golden_set import validate_golden_set
+from app.evaluation.report import RunInfo, render
+from app.evaluation.runner import run_questions
+from app.evaluation.scores import score
 from app.generation.service import AnswerError, AnswerService, AnswerSettings
 from app.ingestion.chunking import TiktokenCounter
 from app.ingestion.embedding import EmbeddingError, ProviderError
 from app.ingestion.embedding.factory import create_embedding_provider
+from app.ingestion.embedding.provider import EmbeddingProvider
 from app.ingestion.extraction import MIME_TYPES_BY_SUFFIX, ExtractionError, extract_document
 from app.ingestion.indexing import IndexingError, IndexResult, index_version
-from app.ingestion.ingest import IngestResult, ingest_file
+from app.ingestion.ingest import IngestResult, ingest_file, pipeline_version
+from app.llm.chain import LLMClient
 from app.llm.factory import create_llm_client
 from app.llm.models import LLMError
+from app.llm.prompts import PROMPT_VERSION
 from app.retrieval import SearchError, search
 from app.retrieval.chunks import PostgresChunkReader
 from app.storage.s3 import create_s3_client
@@ -100,6 +111,24 @@ def build_parser() -> argparse.ArgumentParser:
     )
     golden.add_argument("path", type=Path, nargs="?", default=Path("eval/golden_set.jsonl"))
     golden.add_argument("--manifest", type=Path, default=Path("datasets/faa/manifest.csv"))
+
+    evaluate = commands.add_parser(
+        "evaluate", help="ask the golden questions as an API key's tenant and write a report"
+    )
+    evaluate.add_argument("--label", required=True, help="names the report, e.g. baseline")
+    evaluate.add_argument(
+        "--split",
+        choices=("tuning", "final"),
+        default="tuning",
+        help="'final' is the sealed exam: once, after the settings are chosen",
+    )
+    evaluate.add_argument("--top-k", type=int, default=5, help="passages searched, 1-10")
+    evaluate.add_argument(
+        "--pause", type=float, default=5.0, help="seconds between questions (model rate limits)"
+    )
+    evaluate.add_argument("--golden-set", type=Path, default=Path("eval/golden_set.jsonl"))
+    evaluate.add_argument("--manifest", type=Path, default=Path("datasets/faa/manifest.csv"))
+    evaluate.add_argument("--out", type=Path, default=Path("eval/reports"))
     return parser
 
 
@@ -193,6 +222,30 @@ async def run_search(session: AsyncSession, settings: Settings, question: str, t
     return 0
 
 
+async def _answer_service(
+    session: AsyncSession,
+    settings: Settings,
+    embedder: EmbeddingProvider,
+    llm: LLMClient,
+    qdrant: AsyncQdrantClient,
+    tracing: Tracing,
+) -> AnswerService:
+    return AnswerService(
+        embedder=embedder,
+        store=QdrantVectorStore(qdrant, settings.vector_store),
+        chunks=PostgresChunkReader(session),
+        llm=llm,
+        counter=await asyncio.to_thread(TiktokenCounter, settings.tokenizer_encoding),
+        tracing=tracing,
+        settings=AnswerSettings(
+            dimensions=settings.embedding_dimensions,
+            embedding_model=settings.embedding_model,
+            assembly=settings.assembly,
+            max_output_tokens=settings.llm_max_output_tokens,
+        ),
+    )
+
+
 async def run_ask(session: AsyncSession, settings: Settings, question: str, top_k: int) -> int:
     found = await lookup_api_key(session, read_api_key())
     if found is None or not found.tenant_active:
@@ -208,20 +261,7 @@ async def run_ask(session: AsyncSession, settings: Settings, question: str, top_
     qdrant = create_client(settings)
     tracing = create_tracing(settings)
     try:
-        service = AnswerService(
-            embedder=embedder,
-            store=QdrantVectorStore(qdrant, settings.vector_store),
-            chunks=PostgresChunkReader(session),
-            llm=llm,
-            counter=await asyncio.to_thread(TiktokenCounter, settings.tokenizer_encoding),
-            tracing=tracing,
-            settings=AnswerSettings(
-                dimensions=settings.embedding_dimensions,
-                embedding_model=settings.embedding_model,
-                assembly=settings.assembly,
-                max_output_tokens=settings.llm_max_output_tokens,
-            ),
-        )
+        service = await _answer_service(session, settings, embedder, llm, qdrant, tracing)
         result = await service.answer(found.context, question, top_k=top_k)
     except AnswerError as error:
         print(f"error: {error.code}: {error.message}", file=sys.stderr)
@@ -254,6 +294,124 @@ async def run_ask(session: AsyncSession, settings: Settings, question: str, top_
         )
     if result.degraded:
         print(f"degraded: {', '.join(result.degraded)}", file=sys.stderr)
+    return 0
+
+
+def _git(*args: str) -> str:
+    try:
+        done = subprocess.run(  # noqa: S603 - fixed arguments, no shell
+            ["git", *args],  # noqa: S607
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=True,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return done.stdout.strip()
+
+
+def _commit(*paths: str) -> str:
+    """The commit that ``paths`` (or the whole checkout) are at, marked when edited since."""
+    commit = _git("log", "-1", "--format=%h", "--", *paths)
+    if not commit:
+        return "unknown"
+    changed = _git("status", "--porcelain", "--untracked-files=no", "--", *paths)
+    return f"{commit} plus uncommitted changes" if changed else commit
+
+
+async def run_evaluate(session: AsyncSession, settings: Settings, args: argparse.Namespace) -> int:
+    """Everything that can fail for free is checked before the first paid call."""
+    day = datetime.now(UTC).date()
+    report = args.out / f"{day}-{args.label}.md"
+    if report.exists():  # a report is a record: never edited or replaced after the run
+        print(f"error: {report} exists; choose another --label", file=sys.stderr)
+        return 1
+    with args.manifest.open(newline="", encoding="utf-8") as f:
+        manifest = list(csv.DictReader(f))
+    golden, errors = validate_golden_set(
+        args.golden_set.read_text(encoding="utf-8").splitlines(),
+        {row["doc_id"]: row["status"] for row in manifest},
+    )
+    if errors:
+        print("error: the golden set has errors; run check-golden-set", file=sys.stderr)
+        return 1
+    questions = [q for q in golden if q.is_verified and q.split == args.split]
+    if not questions:
+        print(f"error: no verified {args.split} questions", file=sys.stderr)
+        return 1
+
+    found = await lookup_api_key(session, read_api_key())
+    if found is None or not found.tenant_active:
+        print("error: invalid, revoked or inactive API key", file=sys.stderr)
+        return 1
+    try:
+        corpus = await load_corpus(
+            session,
+            found.context.tenant_id,
+            [
+                ManifestDocument(row["doc_id"], row["sha256"], row["status"] == "cancelled")
+                for row in manifest
+            ],
+            pipeline_version(settings),
+        )
+        embedder = create_embedding_provider(settings)
+        llm = create_llm_client(settings)
+    except CorpusError as error:
+        print(f"error: wrong documents for this tenant: {error}", file=sys.stderr)
+        return 1
+    except (EmbeddingError, LLMError) as error:
+        print(f"error: {error.code}: {error.message}", file=sys.stderr)
+        return 1
+
+    # Read before the run: a commit made during it must not end up in the report.
+    code_commit = await asyncio.to_thread(_commit)
+    golden_set_commit = await asyncio.to_thread(_commit, str(args.golden_set))
+    print(f"asking {len(questions)} {args.split} questions, {args.pause:g} s apart")
+    qdrant = create_client(settings)
+    tracing = create_tracing(settings)
+    try:
+        outcomes = await run_questions(
+            await _answer_service(session, settings, embedder, llm, qdrant, tracing),
+            found.context,
+            corpus,
+            questions,
+            top_k=args.top_k,
+            pause_seconds=args.pause,
+        )
+    except AnswerError as error:
+        print(f"error: {error.code}: {error.message} Nothing was scored.", file=sys.stderr)
+        return 1
+    finally:
+        await qdrant.close()
+        await asyncio.to_thread(tracing.shutdown)
+
+    scores = score(outcomes, corpus.cancelled, k=args.top_k)
+    info = RunInfo(
+        label=args.label,
+        day=day,
+        split=args.split,
+        commit=code_commit,
+        golden_set_commit=golden_set_commit,
+        settings={
+            "chunking": corpus.pipeline_version,
+            "top k": str(args.top_k),
+            "score limit": str(settings.evidence_threshold),
+            "context token budget": str(settings.context_token_budget),
+            "embedding model": f"{settings.embedding_provider}/{settings.embedding_model}",
+            "answer model": ", then ".join(f"{p.name}/{p.model}" for p in llm.providers),
+            "thinking level": llm.providers[0].thinking_level or "default",
+            "prompt version": PROMPT_VERSION,
+        },
+    )
+    text = render(info, scores, outcomes)
+    args.out.mkdir(parents=True, exist_ok=True)
+    report.write_text(text, encoding="utf-8")
+    print(text.split("## What ran")[0].rstrip())
+    print(f"\nreport: {report}")
+    if scores.errors:
+        print(f"warning: {scores.errors} question(s) ended in an error", file=sys.stderr)
+        return 1
     return 0
 
 
@@ -357,6 +515,8 @@ async def run(args: argparse.Namespace, settings: Settings) -> int:
                 return await run_search(session, settings, args.question, args.top_k)
             elif args.command == "ask":
                 return await run_ask(session, settings, args.question, args.top_k)
+            elif args.command == "evaluate":
+                return await run_evaluate(session, settings, args)
         return 0
     finally:
         await engine.dispose()

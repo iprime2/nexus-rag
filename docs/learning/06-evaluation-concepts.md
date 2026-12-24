@@ -108,6 +108,27 @@ Example with three questions, right page at position 1, at position 2, and not f
 
 **Owner's answers.** Q34 (two settings changed at once) correct: neither change can take the credit, so try them one by one. Q35 partly: the owner picked the final check column as closest to real users; which setting to ship (A: 14/20 and 8/10, over B: 19/20 and 5/10, which overfitted) was given. For the spec, recall was first scored by position (3/5); it is 1 when the page is in the top 5 and 0 when it isn't.
 
+## 10. The evaluation run (EV S3)
+
+```mermaid
+flowchart LR
+    Q[Golden questions<br/>tuning split] --> C{Tenant holds exactly<br/>the 5 guides?}
+    C -- no --> X[Stop, nothing paid]
+    C -- yes --> A[Answer service<br/>same code as the API]
+    A --> O[Outcome per question:<br/>found, cited, refused, error]
+    O --> S[Scores] --> R[Report]
+```
+
+| Choice | Why | Without it |
+|---|---|---|
+| Use the real answer service | The score describes what users get | We would grade a copy that drifts from the product |
+| Match documents by checksum | A title can be anything | A wrong or old file gives a believable but wrong score |
+| An error is neither a refusal nor a wrong answer | An outage says nothing about quality | A model outage would *improve* the refusal score |
+| Pause, then wait 20 s and 40 s on temporary failures | The free model tier limits calls per minute | We would measure the rate limit |
+| Never overwrite a report | It is a record | Old numbers change silently |
+
+"Out of credit" (HTTP 429, the same status as "too fast") now stops at once with `EMBEDDING_OUT_OF_CREDIT`: waiting doesn't add money.
+
 ## Exercises
 1. Open `datasets/faa/manifest.csv`. Change one character of a checksum and run `uv run python -m scripts.fetch_faa_dataset --offline`. What does it report? Undo the change.
 2. Write one `unanswerable` question for the FAA corpus as a golden-set line, and run `uv run python -m app.cli check-golden-set` on it. (Don't commit it yet.)
