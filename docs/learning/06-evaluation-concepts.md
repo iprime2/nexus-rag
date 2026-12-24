@@ -94,6 +94,20 @@ Example with three questions, right page at position 1, at position 2, and not f
 
 **Owner's answers:** all four types matched correctly; "superseded" was explained.
 
+## 9. Improve without fooling yourself (EV lesson 3, 2026-12-24)
+
+| Idea | Picture | In NexusRAG |
+|---|---|---|
+| **Baseline** | Step on the scale before the diet | The first measured run, before any setting changes |
+| **One change at a time** | Diet *and* running in one week: which one worked? | Chunk size and score limit are tried separately |
+| **Overfitting** | Memorising the exam paper, then failing a new one | Settings that fit our 30 questions but not real users |
+| **Split** | Practice papers and a sealed exam | 20 tuning questions, 10 final check questions (EV1) |
+| **CI check** | A smoke alarm | GitHub fails the pull request when search scores drop |
+
+**Where each setting acts:** the score limit runs *after* the search, so it can't change recall@5, only how often the system refuses. Chunk size changes both.
+
+**Owner's answers.** Q34 (two settings changed at once) correct: neither change can take the credit, so try them one by one. Q35 partly: the owner picked the final check column as closest to real users; which setting to ship (A: 14/20 and 8/10, over B: 19/20 and 5/10, which overfitted) was given. For the spec, recall was first scored by position (3/5); it is 1 when the page is in the top 5 and 0 when it isn't.
+
 ## Exercises
 1. Open `datasets/faa/manifest.csv`. Change one character of a checksum and run `uv run python -m scripts.fetch_faa_dataset --offline`. What does it report? Undo the change.
 2. Write one `unanswerable` question for the FAA corpus as a golden-set line, and run `uv run python -m app.cli check-golden-set` on it. (Don't commit it yet.)
