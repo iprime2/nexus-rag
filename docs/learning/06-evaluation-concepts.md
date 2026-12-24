@@ -43,7 +43,7 @@ Hit@5 = 2 / 4 = **50%**.
 
 ## 4. The golden set
 
-A fixed list of questions with known answers and **source pages**, each checked by a person. Four types map to the customer's requirements: `factual`, `superseded` (trap), `unanswerable` (must refuse), `exact_term` (where keyword search should help). LLM-drafted questions tend to be easy for LLMs, so the owner writes at least a third.
+A fixed list of questions with known answers and **source pages**, each checked by a person. Four types map to the customer's requirements: `factual`, `superseded` (trap), `unanswerable` (must refuse), `exact_term` (where keyword search should help). LLM-drafted questions tend to be easy for LLMs, so the first plan had the owner write at least a third. Since 2026-12-24 Claude writes all of them and the owner checks each one; the plan records what that costs.
 
 ## 5. Data provenance: pinning checksums
 
@@ -52,6 +52,47 @@ The FAA can replace a PDF behind the same URL. A SHA-256 per file in `datasets/f
 ## 6. Make the mistake impossible (tool usability)
 
 The owner hit two problems running the fetch script: browser file names didn't match the expected names, and running from another folder broke relative paths. Instead of documenting "rename the files" and "run from the root", the script now expects the browser's name and resolves paths from the repository root. **In FDE work customers run your tools without you: first ask whether the tool could have prevented the mistake; good error messages are second best.**
+
+## 7. Scoring a search: recall@k and MRR (EV lesson 1, 2026-12-24)
+
+**Picture a library.** You ask the librarian for the one book that answers your question. They bring five books, best guess on top.
+
+| Score | Plain question | How |
+|---|---|---|
+| **Recall@5** | Was the right book among the five? | needed pages found in the top 5 ÷ pages needed, averaged over the questions |
+| **MRR** (mean reciprocal rank) | How near the top was it? | 1 ÷ position of the first right page, averaged; not found = 0 |
+
+Example with three questions, right page at position 1, at position 2, and not found:
+
+| Question | Position | Recall@5 | 1 ÷ position |
+|---|---|---|---|
+| A | 1 | 1 | 1 |
+| B | 2 | 1 | 0.5 |
+| C | not found | 0 | 0 |
+| **Average** | | **2/3 = 0.67** | **1.5/3 = 0.5** |
+
+- Not found is set to 0 by rule. Computing "1 ÷ 0" would crash.
+- Both scores look only at the **position**, never at the similarity number.
+- With one right page per question, recall@5 equals Hit@5 (section 3).
+
+**Owner's answers:** the position scores 1, 0.5 and 0 were right; recall was written upside down (3/2, corrected to 2/3), and the final MRR average was given.
+
+**Real example:** a question the page did answer was refused, because its best score was 0.275 and the limit is 0.30. The low score came from one chunk covering five topics; the refusal came from the limit check *after* search. Two places to look, one symptom.
+
+## 8. Good test questions (EV lesson 2, 2026-12-24)
+
+**Picture a school exam.** If every question is copied from the textbook, everyone passes and you learn nothing.
+
+| Type | Checks | Example from the set |
+|---|---|---|
+| Factual | Can it find a plain fact? | How often should I get my torque wrench calibrated? |
+| Superseded | Does it use the **current** guide when the old one says something else? | Where does the annual inspection get written up? |
+| Exact term | Does it handle codes and form numbers? | What do I put in block 6 of Form 8130-3? |
+| Unanswerable | Does it say "I don't know"? | What tire pressure should I use on a Boeing 737? |
+
+**Superseded** means *replaced by a newer one*, like last year's exam timetable: it still exists, but following it is a mistake.
+
+**Owner's answers:** all four types matched correctly; "superseded" was explained.
 
 ## Exercises
 1. Open `datasets/faa/manifest.csv`. Change one character of a checksum and run `uv run python -m scripts.fetch_faa_dataset --offline`. What does it report? Undo the change.

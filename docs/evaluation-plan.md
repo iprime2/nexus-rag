@@ -2,7 +2,7 @@
 
 **Goal:** every quality claim about NexusRAG comes from a measured run against a fixed, human-verified question set. No guessed numbers (`CLAUDE.md` hard rules; ADR-0013 puts the baseline **before** H1–H4 so later changes can be compared against it).
 
-Owner decisions (2026-11-25): Claude drafts candidate questions, the owner verifies every one and writes at least a third (E1 = B); a format checker now (E2); the starting metrics below (E3).
+Owner decisions (2026-11-25): Claude drafts candidate questions and the owner verifies every one (E1; the owner-written third was dropped on 2026-12-24, see Process); a format checker now (E2); the starting metrics below (E3).
 
 ## 1. What we evaluate, and why in two layers
 
@@ -48,11 +48,13 @@ These are target **counts** for building the set, not results.
 ### Process
 1. Claude drafts candidates from the PDFs (`written_by: claude`, `verified_on: null`).
 2. The owner opens each cited page, checks the quote and the answer, and edits, rejects or verifies it (sets `verified_on`).
-3. The owner writes at least a third of the questions (`written_by: owner`), in a technician's voice. Questions an LLM writes tend to be easy for an LLM to answer, so this guards against a flattering score.
+3. **Changed 2026-12-24 (owner decision):** Claude writes all 30 questions; the first plan had the owner write at least a third. Reason: the owner has no aviation background, and reading the PDFs to invent questions cost more time than it was worth. **What we lose:** questions an LLM writes tend to be easy for an LLM to answer, so scores may look better than real use. To limit that, questions use everyday words instead of the guide's wording, and several are near misses (the topic is in the guides, the answer isn't). Every report must say that the questions were written by an LLM and checked by a person.
 4. `check-golden-set` must pass. Only verified questions count.
 5. After the baseline run, the set changes only through reviewed commits. Every report names the commit of the set it used.
 
-**Open (decided at that step):** how Claude reads the PDFs to draft questions, since faa.gov blocks scripted downloads. Options: the web-fetch tool, or the owner shares `app.cli extract` output.
+**How the PDFs are read (resolved 2026-12-24):** the owner attached the five files; their checksums match the manifest, and the text comes from our own extractor. A script checked that each quote is on its cited page and on no other page of that document. The owner checks each question on a sheet that shows the real page with the quote highlighted.
+
+**Known gap:** AC 43-9C and AC 120-16E are cancelled by *another* document. NexusRAG only hides old versions of the *same* document, so `superseded` questions may fail in the baseline. Measure first, then decide.
 
 ## 3. Metrics (starting set)
 
@@ -80,11 +82,12 @@ The metric *functions* are core logic: the owner writes their spec when we build
 | 2 | RAGAS | LLM-judged metrics (faithfulness, answer relevance). A new dependency, explained when added. |
 | 3 | Langfuse | Traces of each retrieval and LLM call, linked to eval runs. Self-hosted vs. cloud decided then. |
 
-## 6. Timeline (ADR-0013)
+## 6. Timeline (ADR-0015)
 
 | When | What |
 |---|---|
 | ✅ 2026-11-25 | Owner downloaded the 5 PDFs in a browser and pinned their SHA-256 (`--offline --pin`) |
-| After W3 (from 2026-12-07) | Claude drafts candidates; the owner verifies them and writes their own |
-| After W5 (2026-12-13) | Metric specs (owner) → metric code → first run |
-| **2026-12-20** | Baseline report + Langfuse tracing |
+| ✅ 2026-12-24 | Claude drafted 30 questions (11 factual, 6 superseded, 7 exact term, 6 unanswerable) |
+| ✅ 2026-12-24 | Owner checked all 30 on a sheet with pictures of the cited pages |
+| Next | Metric specs (owner) → metric code → first run |
+| **2027-01-04** | Baseline report + CI check on retrieval |

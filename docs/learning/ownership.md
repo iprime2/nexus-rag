@@ -125,7 +125,7 @@ _Baseline set 2026-11-25 (mentor review): 32 modules, 0 owner-written. Owner con
 
 | Module | What it does | Introduced | Implemented by | Owner's role | Can explain |
 |---|---|---|---|---|---|
-| `evaluation/golden_set.py` | Golden-set format (pydantic) and checker: line-numbered errors, duplicates, unknown or cancelled documents | #17 | Claude | **design decisions**: Claude drafts / owner verifies + writes ≥⅓ (E1); checker now (E2); starting metrics (E3) | not yet |
+| `evaluation/golden_set.py` | Golden-set format (pydantic) and checker: line-numbered errors, duplicates, unknown or cancelled documents | #17 | Claude | **design decisions**: Claude drafts / owner verifies (E1; the owner-written third was dropped by the owner on 2026-12-24); checker now (E2); starting metrics (E3) | not yet |
 
 ## Scripts and datasets
 
