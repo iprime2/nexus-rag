@@ -1,0 +1,106 @@
+"""The search check (EV S5): did a change make search worse on the tuning questions?
+
+Loads the saved vectors into real Postgres and Qdrant and runs the product's
+own ``search``. The vectors never change, so any drop comes from our code (EV3).
+Accepting a drop means lowering ``eval/retrieval_floor.json`` in the same pull
+request, where a reviewer sees it.
+"""
+
+import json
+import uuid
+import warnings
+from itertools import groupby
+from pathlib import Path
+
+import pytest
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from app.core.config import Settings
+from app.core.tenancy import TenantContext
+from app.evaluation.metrics import Page, RetrievedPages, mean, recall_at_k, reciprocal_rank
+from app.evaluation.snapshot import below_floor, load_snapshot
+from app.ingestion.chunk_store import chunk_id, save_chunks
+from app.ingestion.chunking import Chunk
+from app.retrieval import search
+from app.retrieval.chunks import PostgresChunkReader
+from app.vectorstore import VectorPoint
+from app.vectorstore.qdrant import QdrantVectorStore, create_client
+from tests.integration.factories import make_document, make_tenant, make_version
+
+pytestmark = pytest.mark.integration
+
+EVAL = Path("eval")
+
+
+async def test_search_is_not_worse_than_the_saved_scores(
+    session_factory: async_sessionmaker[AsyncSession], vector_settings: Settings
+) -> None:
+    snapshot = load_snapshot(EVAL / "retrieval_snapshot.bin.gz")
+    floor = json.loads((EVAL / "retrieval_floor.json").read_text(encoding="utf-8"))
+    golden = map(json.loads, (EVAL / "golden_set.jsonl").read_text(encoding="utf-8").splitlines())
+    needed = {q["id"]: [Page(e["doc_id"], e["page"]) for e in q["evidence"]] for q in golden}
+
+    client = create_client(vector_settings)
+    store = QdrantVectorStore(client, vector_settings.vector_store)
+    recalls, ranks = [], []
+    try:
+        async with session_factory() as session:
+            tenant = await make_tenant(session)
+            doc_ids: dict[uuid.UUID, str] = {}
+            rows = zip(snapshot.chunks, snapshot.chunk_vectors, strict=True)
+            for doc_id, group in groupby(rows, key=lambda row: row[0].doc_id):
+                document = await make_document(session, tenant.id)
+                version = await make_version(session, tenant.id, document.id, status="ACTIVE")
+                document.current_version_id = version.id
+                doc_ids[document.id] = doc_id
+                members = list(group)
+                await save_chunks(
+                    session,
+                    version,
+                    [
+                        Chunk(
+                            chunk_index=c.chunk_index,
+                            content="(not needed to score search)",
+                            token_count=1,
+                            page_start=c.page_start,
+                            page_end=c.page_end,
+                        )
+                        for c, _ in members
+                    ],
+                )
+                points = [
+                    VectorPoint(
+                        id=chunk_id(version.id, c.chunk_index),
+                        vector=vector,
+                        tenant_id=tenant.id,
+                        document_id=document.id,
+                        document_version_id=version.id,
+                        chunk_index=c.chunk_index,
+                    )
+                    for c, vector in members
+                ]
+                for start in range(0, len(points), 200):
+                    await store.upsert(points[start : start + 200])
+            await session.commit()
+
+            context = TenantContext(tenant_id=tenant.id, tenant_slug="t", api_key_id=uuid.uuid4())
+            for question_id, vector in snapshot.question_vectors.items():
+                found = await search(
+                    store,
+                    PostgresChunkReader(session),
+                    context,
+                    vector,
+                    dimensions=snapshot.dimensions,
+                )
+                pages = [
+                    RetrievedPages(doc_ids[r.document_id], r.page_start, r.page_end) for r in found
+                ]
+                recalls.append(recall_at_k(needed[question_id], pages, k=5))
+                ranks.append(reciprocal_rank(needed[question_id], pages, k=5))
+    finally:
+        await client.close()
+
+    measured = {"recall_at_5": mean(recalls), "mrr": mean(ranks)}
+    assert below_floor(floor, measured) == []
+    if below_floor(measured, floor):
+        warnings.warn(f"search improved; raise the floor to {measured}", stacklevel=1)

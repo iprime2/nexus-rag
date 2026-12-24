@@ -142,6 +142,22 @@ Report: [2026-12-24-baseline.md](../../eval/reports/2026-12-24-baseline.md), 20 
 
 **Read with care:** 16 answerable questions, so one question moves recall by about 6 points. The model's wording can change between runs. A wide citation (several chunks merged, such as p. 318-321) makes "cites a needed page" easier to reach.
 
+## 12. The smoke alarm (EV S5)
+
+```mermaid
+flowchart LR
+    V[Saved vectors<br/>in the repo] --> D[(Real Postgres<br/>and Qdrant)]
+    D --> S[Our search code] --> M[recall@5, MRR]
+    M --> F{Below the<br/>saved floor?}
+    F -- yes --> R[Red: don't merge]
+    F -- no --> G[Green]
+```
+
+- **Repeatable beats fresh.** The embedding API returned slightly different vectors for the same text. A check that fails without a code change gets ignored.
+- **Only direction matters.** Cosine search ignores a vector's length, so each number can be squeezed into one byte. The scores stayed the same.
+- **It was tested by breaking search on purpose:** 3 results instead of 5, reversed order, best result lost, wrong distance measure. All four turned it red.
+- **A bug it helped find:** a test that left rows behind made another test fail, but only in some orders. The cleanup now runs after every integration test.
+
 ## Exercises
 1. Open `datasets/faa/manifest.csv`. Change one character of a checksum and run `uv run python -m scripts.fetch_faa_dataset --offline`. What does it report? Undo the change.
 2. Write one `unanswerable` question for the FAA corpus as a golden-set line, and run `uv run python -m app.cli check-golden-set` on it. (Don't commit it yet.)

@@ -2,7 +2,8 @@
 #
 #   quality      lint, format, types, unit tests, dependency vulnerability scan
 #   integration  real Postgres/Redis/Qdrant/S3 via the same docker-compose.yml
-#                developers use, integration tests, then a full-stack smoke test
+#                developers use, integration tests (they include the search
+#                check against eval/retrieval_floor.json), then a full-stack smoke test
 #                (build image → migrate → create bucket → API ready)
 #
 # Third-party actions are pinned to a full commit SHA (with the version in a

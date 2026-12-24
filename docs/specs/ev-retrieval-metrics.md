@@ -63,6 +63,17 @@ Settings are tried on the tuning questions only. The final check runs once at th
 | S2 | `split` field in the golden set; the checker reports the split by type | Unit tests |
 | S3 | CLI `evaluate`: runs the questions through the real search and answer code and writes a report. Also: "OpenAI is out of credit" stops at once with its own error instead of retrying | Unit tests with fakes, one integration test |
 | S4 | First real run on the tuning questions = the **baseline report** (real OpenAI and Gemini calls) | `eval/reports/…-baseline.md` |
-| S5 | GitHub check that fails when the search scores drop. No API calls: it uses saved vectors. How they are stored is decided at this slice | A deliberately broken search turns it red |
+| S5 | GitHub check that fails when the search scores drop. No API calls: it uses saved vectors (section 7) | A deliberately broken search turns it red |
 
 Tuning chunk size and the score limit, and the final check, come after S5.
+
+## 7. The search check on GitHub (owner decisions, 2026-12-24)
+| Decision | Choice | Why |
+|---|---|---|
+| **EV2** Where the vectors come from | A compressed copy in the repo: `eval/retrieval_snapshot.bin.gz` (1.4 MB, one signed byte per number) | Embedding the same question twice gave slightly different vectors and moved q015 from position 5 to 4. Saved vectors are repeatable, free and need no key |
+| **EV3** When it fails | On any drop below `eval/retrieval_floor.json` | The vectors never change, so a drop comes from our code. Accepting one means lowering the floor in the pull request |
+
+- `tests/integration/test_retrieval_floor.py` loads the vectors into real Postgres and Qdrant and runs the product's own `search`.
+- A unit test fails when the default chunk settings, the embedding model or a tuning question no longer match the snapshot. Rebuild with `scripts/build_retrieval_snapshot.py`.
+- **Not covered:** a change inside the chunking code (the PDFs aren't in the repo), and the written answers (run `evaluate`). The final questions are not in the snapshot.
+- The floor's MRR (0.677) differs from the baseline report (0.674) because of that one position in q015.
