@@ -190,6 +190,17 @@ async def test_a_bad_api_key_fails_at_once() -> None:
     assert len(provider.calls) == 1
 
 
+async def test_no_credit_fails_at_once_with_its_own_code() -> None:
+    no_credit = ProviderError("no credit", retryable=False, status=429, out_of_credit=True)
+    provider = FakeEmbeddingProvider(DIMS, outcomes=[no_credit])
+
+    with pytest.raises(EmbeddingError) as error:
+        await run(chunks(100), provider)
+
+    assert error.value.code == "EMBEDDING_OUT_OF_CREDIT"
+    assert len(provider.calls) == 1
+
+
 async def test_retry_after_is_respected() -> None:
     slow_down = ProviderError("503", retryable=True, status=503, retry_after=20.0)
     provider = FakeEmbeddingProvider(DIMS, outcomes=[slow_down])

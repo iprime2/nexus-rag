@@ -103,7 +103,6 @@ Cut line: [ADR-0013](adr/0013-portfolio-v1-cut-line.md); dates revised by [ADR-0
 - W5b tracing: traces are lost, not retried later, if Langfuse is down or the 2,048-span queue is full. Failed fallback attempts and document-indexing embeddings are in the logs only. Deleting a tenant must also delete its Langfuse traces (Q31; no tenant deletion exists yet).
 - W5b: the question's embedding and search run **before** the stream opens, so their errors keep a real HTTP status. No `: ping` covers that part: with the 30 s embedding timeout, a proxy that cuts connections idle for less than that could close a slow one.
 - **The evidence threshold (τ = 0.30) refused a question the document answers** (real run, 2026-12-23: score 0.275). The document was one chunk covering five topics. EV must measure τ and chunk size together on the golden set before either changes.
-- An OpenAI account without credit answers 429, like a rate limit. The embedding batcher retries it for nothing and reports `EMBEDDING_RATE_LIMITED`. Proposed, not built: stop at once with its own error code.
 - H1: the loser of two identical uploads at once leaves an orphaned object in S3 (accepted in W2b, cleanable later).
 
 ## Next recommended steps

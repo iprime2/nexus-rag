@@ -96,6 +96,37 @@ async def test_each_status_is_classified_v4(status: int, retryable: bool) -> Non
 
 
 @pytest.mark.parametrize(
+    "error_body",
+    [
+        {"message": "x", "code": "insufficient_quota"},
+        {"message": "x", "type": "insufficient_quota"},
+        {"message": "x", "code": "credit_balance_exhausted"},
+    ],
+)
+async def test_a_429_for_missing_credit_is_not_worth_retrying(error_body: dict[str, str]) -> None:
+    # Same status as a rate limit, but waiting doesn't help: someone has to pay.
+    provider, _ = provider_with(lambda _: httpx.Response(429, json={"error": error_body}))
+
+    with pytest.raises(ProviderError) as error:
+        await provider.embed(["text"])
+
+    assert error.value.out_of_credit is True
+    assert error.value.retryable is False
+    assert "credit" in str(error.value)
+
+
+async def test_an_ordinary_429_is_not_out_of_credit() -> None:
+    body = {"error": {"message": "x", "code": "rate_limit_exceeded", "type": "tokens"}}
+    provider, _ = provider_with(lambda _: httpx.Response(429, json=body))
+
+    with pytest.raises(ProviderError) as error:
+        await provider.embed(["text"])
+
+    assert error.value.out_of_credit is False
+    assert error.value.retryable is True
+
+
+@pytest.mark.parametrize(
     ("headers", "seconds"),
     [
         ({"retry-after": "7"}, 7.0),
