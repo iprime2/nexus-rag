@@ -90,5 +90,5 @@ The metric *functions* are core logic: the owner writes their spec when we build
 | ✅ 2026-11-25 | Owner downloaded the 5 PDFs in a browser and pinned their SHA-256 (`--offline --pin`) |
 | ✅ 2026-12-24 | Claude drafted 30 questions (11 factual, 6 superseded, 7 exact term, 6 unanswerable) |
 | ✅ 2026-12-24 | Owner checked all 30 on a sheet with pictures of the cited pages |
-| Next | [Metric spec](specs/ev-retrieval-metrics.md) (owner) → metric code → first run |
+| Next | [Metric spec](specs/ev-retrieval-metrics.md) (owner) → metric code → ✅ [first run](../eval/reports/2026-12-24-baseline.md) (2026-12-24) → the owner grades the answers |
 | **2027-01-04** | Baseline report + CI check on retrieval |

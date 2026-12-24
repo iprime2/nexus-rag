@@ -129,6 +129,19 @@ flowchart LR
 
 "Out of credit" (HTTP 429, the same status as "too fast") now stops at once with `EMBEDDING_OUT_OF_CREDIT`: waiting doesn't add money.
 
+## 11. Reading the baseline (EV S4, 2026-12-24)
+
+Report: [2026-12-24-baseline.md](../../eval/reports/2026-12-24-baseline.md), 20 tuning questions, one run.
+
+| Finding | Evidence | Possible fix (none chosen yet) |
+|---|---|---|
+| **Cancelled guides leak into answers.** The biggest problem | 3 of 4 superseded answers cite a cancelled guide. Q014 is wrong because of it: the old AC 43-9C sends the inspection entry to the airframe record only, the new AC 43-9D allows either. Q011 is right by luck: old and new say the same | Let a document be marked as cancelled by *another* document, and leave it out of search |
+| **Exact codes get lost.** | Q020 ("OpSpec A025"): the code is in AC 43-9D, but its page isn't in the top 5 | Keyword search next to vector search (H4) |
+| **The score limit did nothing.** | All 4 refusals of unanswerable questions came from the model. Their best scores (0.40 to 0.48) are above the 0.30 limit and overlap the answerable ones (0.46 to 0.76) | No limit separates the two groups cleanly; raising it saves a model call at best |
+| **A right answer without a source** | Q018 is correct but cites nothing | Prompt or a retry; look at more cases first |
+
+**Read with care:** 16 answerable questions, so one question moves recall by about 6 points. The model's wording can change between runs. A wide citation (several chunks merged, such as p. 318-321) makes "cites a needed page" easier to reach.
+
 ## Exercises
 1. Open `datasets/faa/manifest.csv`. Change one character of a checksum and run `uv run python -m scripts.fetch_faa_dataset --offline`. What does it report? Undo the change.
 2. Write one `unanswerable` question for the FAA corpus as a golden-set line, and run `uv run python -m app.cli check-golden-set` on it. (Don't commit it yet.)
