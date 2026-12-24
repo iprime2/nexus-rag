@@ -2,7 +2,7 @@
 
 | File | What |
 |---|---|
-| `golden_set.jsonl` | The golden question set, one JSON object per line. 30 questions; `verified_on: null` means the owner hasn't checked it yet |
+| `golden_set.jsonl` | The golden question set, one JSON object per line. 30 questions; all checked by the owner on 2026-12-24 |
 | `reports/` | One report per evaluation run (created with the first run) |
 
 The format, question types, metrics and process are in [docs/evaluation-plan.md](../docs/evaluation-plan.md).
