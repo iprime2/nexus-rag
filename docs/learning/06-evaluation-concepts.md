@@ -240,6 +240,14 @@ The owner asked for the full answers, so all three are recorded as **answer give
 | R11 | Restore writes ACTIVE first, then OpenAI fails. What do users notice? | The register says ACTIVE, the shelf is empty: the guide looks fine but is never found, without an error. Running restore again answers "already active" and repairs nothing. Our order fails safely: the guide stays CANCELLED and the same command can be repeated |
 | R12 | The needed sentence is at place 6; another part of its page is at place 3; the top 5 are shown | By page: found. By sentence: not found. The model should say it doesn't have enough information |
 
+## 19. Defense D10–D12 (CG, 2026-12-25)
+
+| # | Question | Owner's answer | Full answer |
+|---|---|---|---|
+| D10 | A shortcut in `cancel_document`: already CANCELLED, so return `True`. When does it hurt? | ✅ When the first run failed halfway and someone runs it again: the command says done, but it isn't. Small correction: the guide is already hidden by then, and cancelling never calls an AI model | The first run marked the document while Qdrant was down. With the shortcut, the second run never reaches the deletion, so the old vectors keep taking places in the top 5. Our code has no shortcut, and the test for spec rules 5 and 6 fails if someone adds it |
+| D11 | Why not tell the model in the prompt to ignore cancelled guides? | ✅ Better to take the old passages out of the search, so the top 5 holds relevant passages and not the old and new version of the same text | Also: the old guide's text doesn't say it is cancelled, so the model can't know. And a prompt is a request, not a guarantee; such rules belong in backend code |
+| D12 | One more question is refused than before. Did you make it worse? | Answer given | For that question the user gets less, but the old answer was right by luck: its only source was a cancelled guide. The valid sentence is at rank 6, a search problem that existed before and is now visible. Overall 13 answers are correct instead of 11, and no answer about a replaced guide cites a cancelled one |
+
 ## Exercises
 1. Open `datasets/faa/manifest.csv`. Change one character of a checksum and run `uv run python -m scripts.fetch_faa_dataset --offline`. What does it report? Undo the change.
 2. Write one `unanswerable` question for the FAA corpus as a golden-set line, and run `uv run python -m app.cli check-golden-set` on it. (Don't commit it yet.)

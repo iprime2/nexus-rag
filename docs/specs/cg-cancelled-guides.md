@@ -73,7 +73,7 @@ No new dependency. S5 makes about 20 calls each to OpenAI embeddings and Gemini.
 A simulation on the saved vectors (2026-12-25, search only) gave recall 15 of 16 and MRR 0.755. Removing cancelled passages *after* the search would give 14 of 16 and 0.740, and leave four questions with only two passages.
 
 ## 8. Result (S5, 2026-12-25)
-[Report](../../eval/reports/2026-12-25-cancelled-guides-out.md) and [proposed grades](../../eval/reports/2026-12-25-cancelled-guides-out-grades.md), next to the [baseline](../../eval/reports/2026-12-24-baseline.md).
+[Report](../../eval/reports/2026-12-25-cancelled-guides-out.md) and [grades](../../eval/reports/2026-12-25-cancelled-guides-out-grades.md), next to the [baseline](../../eval/reports/2026-12-24-baseline.md).
 
 | Score | Baseline | Wanted | Now | Met? |
 |---|---|---|---|---|

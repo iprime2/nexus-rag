@@ -1,6 +1,6 @@
 # Grades for the run of 2026-12-25 (cancelled guides out)
 
-Each answer in [2026-12-25-cancelled-guides-out.md](2026-12-25-cancelled-guides-out.md) compared with its expected answer. **Proposed by Claude; not yet confirmed by the owner.**
+Each answer in [2026-12-25-cancelled-guides-out.md](2026-12-25-cancelled-guides-out.md) compared with its expected answer. Claude proposed the grades; the owner agreed with them on 2026-12-25.
 
 **Answer correctness: 13 correct, 1 partial, 2 wrong, of 16 answerable questions** (baseline: 11 correct, 3 partial, 2 wrong). The 4 unanswerable questions were all refused, as they should be.
 
