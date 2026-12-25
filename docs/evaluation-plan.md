@@ -55,7 +55,9 @@ These are target **counts** for building the set, not results.
 
 **How the PDFs are read (resolved 2026-12-24):** the owner attached the five files; their checksums match the manifest, and the text comes from our own extractor. A script checked that each quote is on its cited page and on no other page of that document. The owner checks each question on a sheet that shows the real page with the quote highlighted.
 
-**Known gap:** AC 43-9C and AC 120-16E are cancelled by *another* document. NexusRAG only hides old versions of the *same* document, so `superseded` questions may fail in the baseline. Measure first, then decide.
+**Known gap:** AC 43-9C and AC 120-16E are cancelled by *another* document. NexusRAG only hides old versions of the *same* document, so `superseded` questions may fail in the baseline. Measure first, then decide. **Closed by CG (2026-12-25):** 3 of 4 failed in the baseline, none after the two guides were cancelled ([result](specs/cg-cancelled-guides.md#8-result-s5-2026-12-25)).
+
+**Known gap:** recall@5 and MRR compare pages, not sentences. A page is split over several passages, so a question can count as found although the passage with the answer wasn't. On 2026-12-25 that hid 2 of 16 questions (q011, q021).
 
 ## 3. Metrics (starting set)
 

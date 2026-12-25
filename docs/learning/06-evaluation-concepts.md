@@ -212,6 +212,24 @@ The owner found the first wording of this lesson too hard, then got both numbers
 
 Spec: [cg-cancelled-guides.md](../specs/cg-cancelled-guides.md).
 
+## 17. Right page, wrong paragraph (CG result, 2026-12-25)
+Cancelling the two guides fixed what it should: superseded answers without a cancelled source went from 1 of 4 to 4 of 4. But one question, q011, went from answered to refused.
+
+**Library picture:** the answer is one sentence at the bottom of page 37. The helper brings a photocopy of the *top* of page 37. Our score asks "did you bring page 37?" and says yes. The student never sees the sentence and rightly says "I don't know".
+
+| Question | What the score checks | What the model needs |
+|---|---|---|
+| q011 | Page 37 in the top 5: yes, rank 4 | The sentence: rank 6, not shown |
+| q021 | Page 434 in the top 5: yes, rank 1 | The sentence: rank 82, not shown |
+
+By page, search finds 15 of 16. By sentence, 13 of 16. The baseline had the same blind spot (14 and 12). The old q011 answer hid it, because the cancelled guide supplied the sentence.
+
+**Lessons**
+1. When one score gets worse, open that question before calling it chance. Repeating it five times gave the same refusal.
+2. A score is a stand-in for what you care about. Check now and then that the two still agree.
+
+**Interview question:** *"Your recall is 94%, but the model refuses a question it should answer. Why?"* First check that recall measures what the model received: page-level hits can miss the passage. Then look at rank, chunk borders and top k.
+
 ## Exercises
 1. Open `datasets/faa/manifest.csv`. Change one character of a checksum and run `uv run python -m scripts.fetch_faa_dataset --offline`. What does it report? Undo the change.
 2. Write one `unanswerable` question for the FAA corpus as a golden-set line, and run `uv run python -m app.cli check-golden-set` on it. (Don't commit it yet.)

@@ -71,3 +71,28 @@ No new dependency. S5 makes about 20 calls each to OpenAI embeddings and Gemini.
 | Answerable questions refused | 1 of 16 | not higher |
 
 A simulation on the saved vectors (2026-12-25, search only) gave recall 15 of 16 and MRR 0.755. Removing cancelled passages *after* the search would give 14 of 16 and 0.740, and leave four questions with only two passages.
+
+## 8. Result (S5, 2026-12-25)
+[Report](../../eval/reports/2026-12-25-cancelled-guides-out.md) and [proposed grades](../../eval/reports/2026-12-25-cancelled-guides-out-grades.md), next to the [baseline](../../eval/reports/2026-12-24-baseline.md).
+
+| Score | Baseline | Wanted | Now | Met? |
+|---|---|---|---|---|
+| Superseded answers citing no cancelled document | 1 of 4 | 4 of 4 | **4 of 4** | yes |
+| Recall@5 | 14 of 16 | not lower | 15 of 16 | yes |
+| MRR | 0.67 | not lower | 0.74 | yes |
+| Answers that cite a needed page | 12 of 15 | not lower | 14 of 14 | yes |
+| Unanswerable questions refused | 4 of 4 | not lower | 4 of 4 | yes |
+| Answerable questions refused | 1 of 16 | not higher | **2 of 16** | **no** |
+
+**The missed target is q011** (airworthiness release forms, 60 days). It was refused in the run and in five repeats, so it isn't chance. Its baseline answer cited only the cancelled AC 120-16E. The same sentence in the valid AC 120-16G is at search rank 6 (it was 14), one place too low for the model to see it. Refusing was right for what the model was given.
+
+**What it uncovered:** recall@5 compares *pages*. Page 37 is split over several passages; another passage of that page is at rank 4, so q011 counts as found. Checked by sentence (is the golden quote in a top-5 passage?), on the saved vectors:
+
+| Recall@5 | Baseline | Now |
+|---|---|---|
+| By page (our score) | 14 of 16 | 15 of 16 |
+| By sentence | 12 of 16 | 13 of 16 |
+
+Found by page but not by sentence: q011 (sentence at rank 6) and q021 (rank 82). Changing the score is a separate step, because the metric's spec belongs to the owner.
+
+**Time per question:** p50 1.6 s (was 1.7 s), p95 6.8 s (was 3.7 s). With 20 questions, p95 is one slow call; the cause was not investigated.
