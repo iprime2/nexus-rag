@@ -5,6 +5,8 @@
     uv run python -m app.cli revoke-api-key <key-id>
     uv run python -m app.cli extract path/to/file.pdf
     uv run python -m app.cli ingest path/to/file.pdf --tenant acme
+    uv run python -m app.cli cancel-document <document-id> --tenant acme
+    uv run python -m app.cli restore-document <document-id> --tenant acme
     uv run python -m app.cli search "how often are rivets inspected?" --top-k 5
     uv run python -m app.cli check-golden-set [eval/golden_set.jsonl]
     uv run python -m app.cli evaluate --label baseline
@@ -51,13 +53,19 @@ from app.evaluation.report import RunInfo, render
 from app.evaluation.runner import run_questions
 from app.evaluation.scores import score
 from app.generation.service import AnswerError, AnswerService, AnswerSettings
+from app.ingestion.cancellation import CancellationError, cancel_document, restore_document
 from app.ingestion.chunking import TiktokenCounter
 from app.ingestion.embedding import EmbeddingError, ProviderError
 from app.ingestion.embedding.factory import create_embedding_provider
 from app.ingestion.embedding.provider import EmbeddingProvider
 from app.ingestion.extraction import MIME_TYPES_BY_SUFFIX, ExtractionError, extract_document
 from app.ingestion.indexing import IndexingError, IndexResult, index_version
-from app.ingestion.ingest import IngestResult, ingest_file, pipeline_version
+from app.ingestion.ingest import (
+    DocumentCancelledError,
+    IngestResult,
+    ingest_file,
+    pipeline_version,
+)
 from app.llm.chain import LLMClient
 from app.llm.factory import create_llm_client
 from app.llm.models import LLMError
@@ -93,6 +101,16 @@ def build_parser() -> argparse.ArgumentParser:
     )
     ingest.add_argument("path", type=Path)
     ingest.add_argument("--tenant", required=True, help="tenant slug")
+
+    cancel = commands.add_parser(
+        "cancel-document", help="stop using a document for answers; its text and file are kept"
+    )
+    restore = commands.add_parser(
+        "restore-document", help="make a cancelled document searchable again (embeds it again)"
+    )
+    for command in (cancel, restore):
+        command.add_argument("document_id", type=uuid.UUID)
+        command.add_argument("--tenant", required=True, help="tenant slug")
 
     find = commands.add_parser(
         "search", help="vector search as an API key's tenant (the key is asked for, not passed)"
@@ -394,6 +412,8 @@ async def run_evaluate(session: AsyncSession, settings: Settings, args: argparse
         commit=code_commit,
         golden_set_commit=golden_set_commit,
         settings={
+            "cancelled documents in the search": ", ".join(sorted(corpus.cancelled_searchable))
+            or "none",
             "chunking": corpus.pipeline_version,
             "top k": str(args.top_k),
             "score limit": str(settings.evidence_threshold),
@@ -412,6 +432,51 @@ async def run_evaluate(session: AsyncSession, settings: Settings, args: argparse
     if scores.errors:
         print(f"warning: {scores.errors} question(s) ended in an error", file=sys.stderr)
         return 1
+    return 0
+
+
+async def run_cancellation(
+    session: AsyncSession, settings: Settings, args: argparse.Namespace
+) -> int:
+    """``cancel-document`` and ``restore-document`` (CG)."""
+    tenant = await get_tenant_by_slug(session, args.tenant)
+    if tenant is None:
+        print(f"error: no tenant {args.tenant!r}", file=sys.stderr)
+        return 1
+    ids = {"tenant_id": tenant.id, "document_id": args.document_id}
+    await session.rollback()  # ends the read; both functions open their own transactions
+
+    cancelling = args.command == "cancel-document"
+    qdrant = create_client(settings)
+    store = QdrantVectorStore(qdrant, settings.vector_store)
+    try:
+        if cancelling:
+            if not await cancel_document(session, store, **ids):
+                print(
+                    f"warning: document {args.document_id} is cancelled and no longer used for "
+                    "answers, but the vector store is unavailable, so its vectors are still "
+                    "there; run the same command again later",
+                    file=sys.stderr,
+                )
+                return 1
+            print(f"cancelled document {args.document_id}")
+            return 0
+        provider = create_embedding_provider(settings)
+        written = await restore_document(session, store, provider, settings, **ids)
+    except (CancellationError, EmbeddingError) as error:
+        print(f"error: {error.code}: {error.message}", file=sys.stderr)
+        if isinstance(error, CancellationError) and error.retryable:
+            print(
+                "The document was not restored; run the same command again later.",
+                file=sys.stderr,
+            )
+        return 1
+    finally:
+        await qdrant.close()
+    if written:
+        print(f"restored document {args.document_id}: {written} vectors")
+    else:
+        print(f"document {args.document_id} is already active")
     return 0
 
 
@@ -487,6 +552,14 @@ async def run(args: argparse.Namespace, settings: Settings) -> int:
                 except (EmbeddingError, ExtractionError) as error:
                     print(f"error: {error.code}: {error.message}", file=sys.stderr)
                     return 1
+                except DocumentCancelledError as error:
+                    print(
+                        "error: DOCUMENT_CANCELLED: this file belongs to a cancelled document. "
+                        "To use it again, run: restore-document "
+                        f"{error.document_id} --tenant {args.tenant}",
+                        file=sys.stderr,
+                    )
+                    return 1
                 await session.commit()  # transaction 1: registration + chunks
                 qdrant = create_client(settings)
                 try:
@@ -511,6 +584,8 @@ async def run(args: argparse.Namespace, settings: Settings) -> int:
                     await qdrant.close()
                 print_ingest_summary(result, indexed)
 
+            elif args.command in ("cancel-document", "restore-document"):
+                return await run_cancellation(session, settings, args)
             elif args.command == "search":
                 return await run_search(session, settings, args.question, args.top_k)
             elif args.command == "ask":

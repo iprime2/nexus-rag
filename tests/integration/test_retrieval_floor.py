@@ -1,11 +1,13 @@
 """The search check (EV S5): did a change make search worse on the tuning questions?
 
-Loads the saved vectors into real Postgres and Qdrant and runs the product's
-own ``search``. The vectors never change, so any drop comes from our code (EV3).
+Loads the saved vectors into real Postgres and Qdrant, cancels the guides the
+FAA cancelled (CG) and runs the product's own ``search``. The vectors never
+change, so any drop comes from our code (EV3).
 Accepting a drop means lowering ``eval/retrieval_floor.json`` in the same pull
 request, where a reviewer sees it.
 """
 
+import csv
 import json
 import uuid
 import warnings
@@ -19,6 +21,7 @@ from app.core.config import Settings
 from app.core.tenancy import TenantContext
 from app.evaluation.metrics import Page, RetrievedPages, mean, recall_at_k, reciprocal_rank
 from app.evaluation.snapshot import below_floor, load_snapshot
+from app.ingestion.cancellation import cancel_document
 from app.ingestion.chunk_store import chunk_id, save_chunks
 from app.ingestion.chunking import Chunk
 from app.retrieval import search
@@ -30,6 +33,12 @@ from tests.integration.factories import make_document, make_tenant, make_version
 pytestmark = pytest.mark.integration
 
 EVAL = Path("eval")
+MANIFEST = Path("datasets/faa/manifest.csv")
+
+
+def cancelled_guides() -> set[str]:
+    manifest = csv.DictReader(MANIFEST.read_text(encoding="utf-8").splitlines())
+    return {row["doc_id"] for row in manifest if row["status"] == "cancelled"}
 
 
 async def test_search_is_not_worse_than_the_saved_scores(
@@ -39,6 +48,8 @@ async def test_search_is_not_worse_than_the_saved_scores(
     floor = json.loads((EVAL / "retrieval_floor.json").read_text(encoding="utf-8"))
     golden = map(json.loads, (EVAL / "golden_set.jsonl").read_text(encoding="utf-8").splitlines())
     needed = {q["id"]: [Page(e["doc_id"], e["page"]) for e in q["evidence"]] for q in golden}
+
+    cancelled = cancelled_guides()
 
     client = create_client(vector_settings)
     store = QdrantVectorStore(client, vector_settings.vector_store)
@@ -82,6 +93,12 @@ async def test_search_is_not_worse_than_the_saved_scores(
                 for start in range(0, len(points), 200):
                     await store.upsert(points[start : start + 200])
             await session.commit()
+
+            for document_id, name in doc_ids.items():
+                if name in cancelled:
+                    assert await cancel_document(
+                        session, store, tenant_id=tenant.id, document_id=document_id
+                    )
 
             context = TenantContext(tenant_id=tenant.id, tenant_slug="t", api_key_id=uuid.uuid4())
             for question_id, vector in snapshot.question_vectors.items():

@@ -84,6 +84,7 @@ _Baseline set 2026-11-25 (mentor review): 32 modules, 0 owner-written. Owner con
 | `ingestion/embedding/models.py`, `provider.py`, `fake.py` | Types and errors, the provider interface, the deterministic fake | W3 | Claude | as above | partly |
 | `ingestion/indexing.py` | `index_version`: embed → upsert → transaction 2 (ACTIVE, SUPERSEDED, current switch) → old points cleaned up; FAILED on error | W4 (S5) | Claude | **decisions** VD2, VD4 and VD5–VD7 (two transactions, FAILED on error, provider setting) chosen from recommendations, 2026-12-21; code and tests by Claude; review gate 2026-12-21: R2 ❌ answer given (found the stuck-`PROCESSING` gap; owner chose to keep it as a known limit until H2); **defended** 2026-12-21: D1 partly (code reading of `_activate`), D2 ❌ answer given (two-store consistency), D3 partly (Celery named; failure modes and controls given) | not yet (answers were given) |
 | `ingestion/embedding/factory.py` | `NEXUS_EMBEDDING_PROVIDER` → OpenAI or fake (VD7) | W4 (S5) | Claude | as above | not yet |
+| `ingestion/cancellation.py`, CLI `cancel-document` and `restore-document` | Hides a cancelled guide at once, then removes its vectors; restore puts the vectors back before showing it | CG | Claude | **decisions** CG1 (remove before the search) and CG2 (a person marks it) and rules S1 to S4 chosen, all as recommended; lesson count 2 and 5 ✅; review gate R10–R12 answers given; **defended** 2026-12-25: D10 ✅ (small correction), D11 ✅ (two points added), D12 answer given | partly |
 
 ## Vector store (`app/vectorstore/`)
 

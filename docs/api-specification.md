@@ -77,7 +77,7 @@ Tenant creation is an operator action (a CLI script) in the initial scope.
 
 | Method | Path | Role | Description |
 |---|---|---|---|
-| `POST` | `/v1/documents` | member+ | Single upload outside a batch: multipart, one field `file` (PDF or plain text, ≤ 50 MiB). **Until H2** it is processed inline ([ADR-0015](adr/0015-roadmap-aligned-local-and-public-v1.md)): `201` `{"outcome": "created", "detected_type", "document"}` or `200` `"duplicate"` with the existing document (same tenant and SHA-256). From H2 (worker queue) → `202` |
+| `POST` | `/v1/documents` | member+ | Single upload outside a batch: multipart, one field `file` (PDF or plain text, ≤ 50 MiB). **Until H2** it is processed inline ([ADR-0015](adr/0015-roadmap-aligned-local-and-public-v1.md)): `201` `{"outcome": "created", "detected_type", "document"}` or `200` `"duplicate"` with the existing document (same tenant and SHA-256). `document.status` is `ACTIVE` or `CANCELLED`; uploading a cancelled document's file again leaves it cancelled ([spec](specs/cg-cancelled-guides.md)). From H2 (worker queue) → `202` |
 | `POST` | `/v1/documents/checksum-lookup` | member+ | Body `{ "sha256": ["…", …] }` (≤ 1,000) → which checksums already exist. Lets incremental-sync clients skip uploading unchanged files. |
 | `GET` | `/v1/documents?status=&tag=&cursor=` | viewer+ | List |
 | `GET` | `/v1/documents/{id}` | viewer+ | Metadata, current version, latest job status (job status from H2). Another tenant's ID → the same `404` as a missing one |

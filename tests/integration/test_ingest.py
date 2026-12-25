@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
+from pydantic import AnyHttpUrl
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -20,6 +21,7 @@ from app.db.models import Document, DocumentChunk, DocumentVersion, VersionStatu
 from app.ingestion.chunk_store import chunk_id
 from app.ingestion.extraction import ExtractionError
 from app.ingestion.ingest import IngestResult, ingest_file
+from app.vectorstore.qdrant import create_client
 from tests.integration.factories import WordCounter, make_tenant
 
 if TYPE_CHECKING:
@@ -170,3 +172,76 @@ async def test_cli_ingest_prints_a_summary(
     assert await asyncio.to_thread(cli, "ingest", str(manual), "--tenant", "nope") == 1
     assert await asyncio.to_thread(cli, "ingest", "missing.pdf", "--tenant", "faa-co") == 1
     assert await count(session_factory, DocumentVersion) == 1
+
+
+async def test_cli_cancels_and_restores_a_document(
+    session_factory: Factory,
+    s3: "S3Client",
+    settings: Settings,
+    vector_settings: Settings,
+    manual: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """CG spec tests 2 and 4 to 6 through the real commands (docs/specs/cg-cancelled-guides.md)."""
+    up = settings.model_copy(
+        update={
+            "qdrant_collection_prefix": vector_settings.qdrant_collection_prefix,
+            "embedding_provider": "fake",
+        }
+    )
+    down = up.model_copy(
+        update={"qdrant_url": AnyHttpUrl("http://127.0.0.1:9"), "qdrant_timeout_seconds": 1}
+    )
+
+    async def cli(*args: str, using: Settings = up) -> tuple[int, str, str]:
+        code = await asyncio.to_thread(cli_main, list(args), using)
+        printed = capsys.readouterr()
+        return code, printed.out, printed.err
+
+    async def vectors() -> int:
+        client = create_client(up)
+        try:
+            return (await client.count(up.vector_store.alias, exact=True)).count
+        finally:
+            await client.close()
+
+    await cli("create-tenant", "--slug", "faa-co", "--name", "FAA")
+    await cli("create-tenant", "--slug", "other-co", "--name", "Other")
+    await cli("ingest", str(manual), "--tenant", "faa-co")
+    async with session_factory() as session:
+        document_id = str(await session.scalar(select(Document.id)))
+    indexed = await vectors()
+    assert indexed > 0
+
+    # Another tenant can't, and an unknown tenant is named.
+    code, _, err = await cli("cancel-document", document_id, "--tenant", "other-co")
+    assert (code, "DOCUMENT_NOT_FOUND" in err) == (1, True)
+    code, _, err = await cli("cancel-document", document_id, "--tenant", "nope")
+    assert (code, "no tenant 'nope'" in err) == (1, True)
+    assert await vectors() == indexed
+
+    # Qdrant down: the mark is saved, and the exit code says the work isn't finished.
+    code, _, err = await cli("cancel-document", document_id, "--tenant", "faa-co", using=down)
+    assert code == 1
+    assert "no longer used for answers" in err and "run the same command again" in err
+    assert await vectors() == indexed
+
+    code, out, _ = await cli("cancel-document", document_id, "--tenant", "faa-co")
+    assert (code, f"cancelled document {document_id}" in out) == (0, True)
+    assert await vectors() == 0
+
+    # Ingesting the file again doesn't bring it back; the message says what does.
+    code, _, err = await cli("ingest", str(manual), "--tenant", "faa-co")
+    assert code == 1
+    assert "DOCUMENT_CANCELLED" in err
+    assert f"restore-document {document_id} --tenant faa-co" in err
+    assert await vectors() == 0
+
+    code, _, err = await cli("restore-document", document_id, "--tenant", "faa-co", using=down)
+    assert (code, "was not restored" in err) == (1, True)
+
+    code, out, _ = await cli("restore-document", document_id, "--tenant", "faa-co")
+    assert (code, f"restored document {document_id}: {indexed} vectors" in out) == (0, True)
+    assert await vectors() == indexed
+    code, out, _ = await cli("restore-document", document_id, "--tenant", "faa-co")
+    assert (code, "already active" in out) == (0, True)

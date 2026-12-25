@@ -40,9 +40,10 @@ from app.vectorstore import VectorPoint, VectorStore, VectorStoreUnavailableErro
 log = structlog.get_logger(__name__)
 
 # Embedding failures worth trying again later; the others need a fix first.
-_RETRYABLE_EMBEDDING = frozenset({"EMBEDDING_RATE_LIMITED", "EMBEDDING_UNAVAILABLE"})
+RETRYABLE_EMBEDDING = frozenset({"EMBEDDING_RATE_LIMITED", "EMBEDDING_UNAVAILABLE"})
 # A version in one of these states is never made ACTIVE again.
 _DEAD = (VersionStatus.FAILED.value, VersionStatus.DELETED.value)
+_INDEXABLE = (DocumentStatus.ACTIVE.value, DocumentStatus.CANCELLED.value)
 
 
 class IndexingError(Exception):
@@ -87,8 +88,79 @@ async def index_version(
         raise RuntimeError("commit the chunks before indexing")
 
     try:
-        vectors = await embed_chunks(chunks, provider, settings.embedding)
-        points = [
+        written = await write_vectors(
+            store,
+            provider,
+            settings,
+            tenant_id=tenant_id,
+            document_id=document_id,
+            version_id=version_id,
+            chunks=chunks,
+        )
+    except EmbeddingError as error:
+        await _mark_failed(session, store, tenant_id, version_id, error.code)
+        raise IndexingError(
+            error.code, error.message, retryable=error.code in RETRYABLE_EMBEDDING
+        ) from error
+    except VectorStoreUnavailableError as error:
+        await _mark_failed(session, store, tenant_id, version_id, "VECTOR_STORE_UNAVAILABLE")
+        raise IndexingError(
+            "VECTOR_STORE_UNAVAILABLE", "The vector store is unavailable.", retryable=True
+        ) from error
+
+    activated = await _activate(session, settings, tenant_id, document_id, version_id)
+    if activated is None:  # document or version gone meanwhile: undo, don't activate
+        await _mark_failed(session, store, tenant_id, version_id, "VERSION_NOT_INDEXABLE")
+        raise IndexingError(
+            "VERSION_NOT_INDEXABLE",
+            "The document was deleted or the version failed while it was being indexed.",
+            retryable=False,
+        )
+    superseded = activated.previous if activated.previous != version_id else None
+
+    if superseded is not None:
+        # VD4: search already drops these points (not current); a later
+        # cleanup can remove them. Never fail an indexed version for this.
+        await _delete_best_effort(store, tenant_id, superseded)
+    if activated.cancelled:
+        # CG rule 8: cancelled while we were embedding. Search already hides the
+        # document, but its vectors would take places in the top k.
+        await _delete_best_effort(store, tenant_id, version_id)
+        raise IndexingError(
+            "DOCUMENT_CANCELLED",
+            "The document was cancelled while it was being indexed.",
+            retryable=False,
+        )
+
+    log.info(
+        "index.completed",
+        tenant_id=str(tenant_id),
+        document_id=str(document_id),
+        version_id=str(version_id),
+        points=written,
+        superseded_version_id=str(superseded) if superseded else None,
+    )
+    return IndexResult(version_id, written, superseded)
+
+
+async def write_vectors(
+    store: VectorStore,
+    provider: EmbeddingProvider,
+    settings: Settings,
+    *,
+    tenant_id: uuid.UUID,
+    document_id: uuid.UUID,
+    version_id: uuid.UUID,
+    chunks: Sequence[Chunk],
+) -> int:
+    """Embed the chunks and write their points. Returns how many were written.
+
+    Changes nothing in Postgres, so the points stay invisible until the caller
+    makes the document and version active.
+    """
+    vectors = await embed_chunks(chunks, provider, settings.embedding)
+    await store.upsert(
+        [
             VectorPoint(
                 id=chunk_id(version_id, chunk.chunk_index),
                 vector=vector,
@@ -99,47 +171,23 @@ async def index_version(
             )
             for chunk, vector in zip(chunks, vectors, strict=True)
         ]
-        await store.upsert(points)
-    except EmbeddingError as error:
-        await _mark_failed(session, store, tenant_id, version_id, error.code)
-        raise IndexingError(
-            error.code, error.message, retryable=error.code in _RETRYABLE_EMBEDDING
-        ) from error
-    except VectorStoreUnavailableError as error:
-        await _mark_failed(session, store, tenant_id, version_id, "VECTOR_STORE_UNAVAILABLE")
-        raise IndexingError(
-            "VECTOR_STORE_UNAVAILABLE", "The vector store is unavailable.", retryable=True
-        ) from error
-
-    previous = await _activate(session, settings, tenant_id, document_id, version_id)
-    if previous is None:  # document or version gone meanwhile: undo, don't activate
-        await _mark_failed(session, store, tenant_id, version_id, "VERSION_NOT_INDEXABLE")
-        raise IndexingError(
-            "VERSION_NOT_INDEXABLE",
-            "The document was deleted or the version failed while it was being indexed.",
-            retryable=False,
-        )
-    superseded = previous if previous != version_id else None
-
-    if superseded is not None:
-        try:
-            await store.delete_version(tenant_id, superseded)
-        except VectorStoreUnavailableError:
-            # VD4: search already drops these points (not current); a later
-            # cleanup can remove them. Never fail an indexed version for this.
-            log.warning(
-                "index.cleanup_failed", tenant_id=str(tenant_id), version_id=str(superseded)
-            )
-
-    log.info(
-        "index.completed",
-        tenant_id=str(tenant_id),
-        document_id=str(document_id),
-        version_id=str(version_id),
-        points=len(points),
-        superseded_version_id=str(superseded) if superseded else None,
     )
-    return IndexResult(version_id, len(points), superseded)
+    return len(vectors)
+
+
+async def _delete_best_effort(
+    store: VectorStore, tenant_id: uuid.UUID, version_id: uuid.UUID
+) -> None:
+    try:
+        await store.delete_version(tenant_id, version_id)
+    except VectorStoreUnavailableError:
+        log.warning("index.cleanup_failed", tenant_id=str(tenant_id), version_id=str(version_id))
+
+
+@dataclass(frozen=True, slots=True)
+class _Activated:
+    previous: uuid.UUID  # the version that was current; this version's own ID when none was
+    cancelled: bool  # the document is CANCELLED, so its current version stays hidden
 
 
 async def _activate(
@@ -148,9 +196,13 @@ async def _activate(
     tenant_id: uuid.UUID,
     document_id: uuid.UUID,
     version_id: uuid.UUID,
-) -> uuid.UUID | None:
-    """Transaction 2. Returns the previously current version ID (this version's
-    own ID when there was none), or ``None`` if the version can't be activated."""
+) -> _Activated | None:
+    """Transaction 2. ``None`` if the version can't be activated.
+
+    A cancelled document still gets its version switched: failing the version
+    would free the file's checksum, and uploading it again would then create a
+    second, valid copy of a cancelled guide (CG rule 2).
+    """
     async with session.begin():
         # Lock the document first, then the version: one order for every writer,
         # so two switches on the same document wait instead of deadlocking.
@@ -167,7 +219,7 @@ async def _activate(
         if (
             document is None
             or version is None
-            or document.status != DocumentStatus.ACTIVE.value
+            or document.status not in _INDEXABLE
             or document.deleted_at is not None
             or version.status in _DEAD
         ):
@@ -186,7 +238,8 @@ async def _activate(
         version.indexed_at = datetime.now(UTC)
         version.embedding_model = settings.embedding_model
         document.current_version_id = version_id
-    return previous or version_id
+        cancelled = document.status == DocumentStatus.CANCELLED.value
+    return _Activated(previous or version_id, cancelled)
 
 
 async def _mark_failed(
@@ -219,8 +272,5 @@ async def _mark_failed(
     )
     if was_active:
         return
-    try:
-        # Points of a FAILED version are never returned; removing them saves space.
-        await store.delete_version(tenant_id, version_id)
-    except VectorStoreUnavailableError:
-        log.warning("index.cleanup_failed", tenant_id=str(tenant_id), version_id=str(version_id))
+    # Points of a FAILED version are never returned; removing them saves space.
+    await _delete_best_effort(store, tenant_id, version_id)

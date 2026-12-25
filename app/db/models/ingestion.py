@@ -54,6 +54,7 @@ def _not_in(column: str, values: set[str] | frozenset[Any]) -> str:
 
 class DocumentStatus(StrEnum):
     ACTIVE = "ACTIVE"
+    CANCELLED = "CANCELLED"  # withdrawn by a person: kept, but never used for answers (CG)
     DELETING = "DELETING"  # hidden from retrieval, cleanup in progress
     DELETED = "DELETED"  # tombstone kept for audit
 

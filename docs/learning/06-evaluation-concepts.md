@@ -192,6 +192,62 @@ The owner asked for the full answers, so all three are recorded as **answer give
 | D8 | "Your recall@5 is 0.88, so your system is good, right?" | Not enough to say so. Recall checks only that the right page was found, not that the answer was right: q014 had its page at position 3 and still followed a cancelled guide. 3 of 4 superseded answers cite one. And it is 14 of 16 questions, so one question moves it by 6 points |
 | D9 | How do you prove the cancelled-guide fix worked and broke nothing? | Change only that, run `evaluate` on the same 20 tuning questions, compare. Must go up: superseded answers citing no cancelled guide (1 of 4). Must not get worse: recall, MRR, answers citing a needed page, unanswerable refused, answerable refused. Read every answer that changed, and add a test that a cancelled guide's passage never reaches the model |
 
+## 16. Remove first, then pick (CG lesson 1, 2026-12-25)
+
+**Picture:** an open-book exam where a helper may bring five pages. The library holds a new edition and a cancelled old one with almost the same words. The helper brings a mix, and you copy a rule from the old book.
+
+1. **The text can't say it is cancelled.** A person has to stamp the book: a status on the document.
+2. **When the stamp is checked matters.** The helper's list, best first: new, old, new, old, old, new, new, new.
+
+| Way | Steps | Valid pages |
+|---|---|---|
+| After | Take the first five, then drop the old ones | 2 |
+| **Before** | Drop the old ones, then take the first five | **5** |
+
+The owner found the first wording of this lesson too hard, then got both numbers right with this one.
+
+**Today's data agrees:** on the 16 answerable tuning questions, "after" finds 14 right pages and "before" finds 15 (simulated on the saved vectors).
+
+**Interview question:** *"Do you filter before or after vector search?"* Before, when the filter decides what may be used at all (tenant, validity), or the top k comes back short. A second check in the main database stays, because the vector index can lag behind.
+
+Spec: [cg-cancelled-guides.md](../specs/cg-cancelled-guides.md).
+
+## 17. Right page, wrong paragraph (CG result, 2026-12-25)
+Cancelling the two guides fixed what it should: superseded answers without a cancelled source went from 1 of 4 to 4 of 4. But one question, q011, went from answered to refused.
+
+**Library picture:** the answer is one sentence at the bottom of page 37. The helper brings a photocopy of the *top* of page 37. Our score asks "did you bring page 37?" and says yes. The student never sees the sentence and rightly says "I don't know".
+
+| Question | What the score checks | What the model needs |
+|---|---|---|
+| q011 | Page 37 in the top 5: yes, rank 4 | The sentence: rank 6, not shown |
+| q021 | Page 434 in the top 5: yes, rank 1 | The sentence: rank 82, not shown |
+
+By page, search finds 15 of 16. By sentence, 13 of 16. The baseline had the same blind spot (14 and 12). The old q011 answer hid it, because the cancelled guide supplied the sentence.
+
+**Lessons**
+1. When one score gets worse, open that question before calling it chance. Repeating it five times gave the same refusal.
+2. A score is a stand-in for what you care about. Check now and then that the two still agree.
+
+**Interview question:** *"Your recall is 94%, but the model refuses a question it should answer. Why?"* First check that recall measures what the model received: page-level hits can miss the passage. Then look at rank, chunk borders and top k.
+
+## 18. Review gate R10–R12 (CG, 2026-12-25)
+
+The owner asked for the full answers, so all three are recorded as **answer given**.
+
+| # | Question | Answer |
+|---|---|---|
+| R10 | Qdrant was down during `cancel-document`, came back, and nobody ran the command again. Can an answer use the old guide? | No. The register (Postgres) says CANCELLED, and search drops its passages. But its vectors are still on the shelf and take places in the top 5, so the user may get fewer than five passages. Running the command again removes them |
+| R11 | Restore writes ACTIVE first, then OpenAI fails. What do users notice? | The register says ACTIVE, the shelf is empty: the guide looks fine but is never found, without an error. Running restore again answers "already active" and repairs nothing. Our order fails safely: the guide stays CANCELLED and the same command can be repeated |
+| R12 | The needed sentence is at place 6; another part of its page is at place 3; the top 5 are shown | By page: found. By sentence: not found. The model should say it doesn't have enough information |
+
+## 19. Defense D10–D12 (CG, 2026-12-25)
+
+| # | Question | Owner's answer | Full answer |
+|---|---|---|---|
+| D10 | A shortcut in `cancel_document`: already CANCELLED, so return `True`. When does it hurt? | ✅ When the first run failed halfway and someone runs it again: the command says done, but it isn't. Small correction: the guide is already hidden by then, and cancelling never calls an AI model | The first run marked the document while Qdrant was down. With the shortcut, the second run never reaches the deletion, so the old vectors keep taking places in the top 5. Our code has no shortcut, and the test for spec rules 5 and 6 fails if someone adds it |
+| D11 | Why not tell the model in the prompt to ignore cancelled guides? | ✅ Better to take the old passages out of the search, so the top 5 holds relevant passages and not the old and new version of the same text | Also: the old guide's text doesn't say it is cancelled, so the model can't know. And a prompt is a request, not a guarantee; such rules belong in backend code |
+| D12 | One more question is refused than before. Did you make it worse? | Answer given | For that question the user gets less, but the old answer was right by luck: its only source was a cancelled guide. The valid sentence is at rank 6, a search problem that existed before and is now visible. Overall 13 answers are correct instead of 11, and no answer about a replaced guide cites a cancelled one |
+
 ## Exercises
 1. Open `datasets/faa/manifest.csv`. Change one character of a checksum and run `uv run python -m scripts.fetch_faa_dataset --offline`. What does it report? Undo the change.
 2. Write one `unanswerable` question for the FAA corpus as a golden-set line, and run `uv run python -m app.cli check-golden-set` on it. (Don't commit it yet.)

@@ -81,7 +81,7 @@ async def ask(
 
 async def one_document(world: World) -> Corpus:
     row = await world.chunk(TENANT_A, ENGINE_OIL, "Check the engine oil every 50 hours.")
-    return Corpus({row.document_id: DOC}, frozenset({OLD}), "w2/500-50")
+    return Corpus({row.document_id: DOC}, frozenset({OLD}), frozenset(), "w2/500-50")
 
 
 # --- running the questions ----------------------------------------------------------
@@ -116,7 +116,7 @@ async def test_a_document_outside_the_manifest_never_looks_like_a_needed_one() -
     world = World()
     await one_document(world)
 
-    ((outcome,), _) = await ask(world, Corpus({}, frozenset(), "x"), [question()])
+    ((outcome,), _) = await ask(world, Corpus({}, frozenset(), frozenset(), "x"), [question()])
 
     assert outcome.cited[0].doc_id == "other: Engine manual"
 
