@@ -230,6 +230,16 @@ By page, search finds 15 of 16. By sentence, 13 of 16. The baseline had the same
 
 **Interview question:** *"Your recall is 94%, but the model refuses a question it should answer. Why?"* First check that recall measures what the model received: page-level hits can miss the passage. Then look at rank, chunk borders and top k.
 
+## 18. Review gate R10–R12 (CG, 2026-12-25)
+
+The owner asked for the full answers, so all three are recorded as **answer given**.
+
+| # | Question | Answer |
+|---|---|---|
+| R10 | Qdrant was down during `cancel-document`, came back, and nobody ran the command again. Can an answer use the old guide? | No. The register (Postgres) says CANCELLED, and search drops its passages. But its vectors are still on the shelf and take places in the top 5, so the user may get fewer than five passages. Running the command again removes them |
+| R11 | Restore writes ACTIVE first, then OpenAI fails. What do users notice? | The register says ACTIVE, the shelf is empty: the guide looks fine but is never found, without an error. Running restore again answers "already active" and repairs nothing. Our order fails safely: the guide stays CANCELLED and the same command can be repeated |
+| R12 | The needed sentence is at place 6; another part of its page is at place 3; the top 5 are shown | By page: found. By sentence: not found. The model should say it doesn't have enough information |
+
 ## Exercises
 1. Open `datasets/faa/manifest.csv`. Change one character of a checksum and run `uv run python -m scripts.fetch_faa_dataset --offline`. What does it report? Undo the change.
 2. Write one `unanswerable` question for the FAA corpus as a golden-set line, and run `uv run python -m app.cli check-golden-set` on it. (Don't commit it yet.)
