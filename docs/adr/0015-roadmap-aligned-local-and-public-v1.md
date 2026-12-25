@@ -32,6 +32,8 @@ ADR-0014 ran NexusRAG as a second track at about 10 hours a week, with a public 
 
 Tracker items follow the FDE Journey tracker as renumbered on 2026-12-21 (W3 got its own item, l3-2; there is no l3-7). Only the IDs changed, not the order or dates above.
 
+Added on 2026-12-25 (owner's decision): l3-5 has three required parts: EV, **CG** (cancelled guides) and **SR** (recall by sentence). The baseline showed the need for both. No IDs or later dates change.
+
 ### After Phase 3
 
 | Roadmap phase | NexusRAG work |
