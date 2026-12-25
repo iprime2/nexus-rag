@@ -182,6 +182,16 @@ The owner asked for the full answers, so all three are recorded as **answer give
 
 **Interview question:** *"Why didn't you use the better embedding model?"* I measured it on my own questions. It cost 6.5 times more and found no more pages, so I kept the small one and wrote down what would change my mind.
 
+## 15. Defense D7–D9 (2026-12-25)
+
+The owner asked for the full answers, so all three are recorded as **answer given**.
+
+| # | Question | Answer |
+|---|---|---|
+| D7 | `enumerate(results[:k])` without `start=1`: what happens when the right page is first? | `ZeroDivisionError`, because position is 0 and the score is 1 / 0. It crashes on the best possible result. At position 2 it returns 1 / 1, a perfect score for a second place, so other results are silently too high |
+| D8 | "Your recall@5 is 0.88, so your system is good, right?" | Not enough to say so. Recall checks only that the right page was found, not that the answer was right: q014 had its page at position 3 and still followed a cancelled guide. 3 of 4 superseded answers cite one. And it is 14 of 16 questions, so one question moves it by 6 points |
+| D9 | How do you prove the cancelled-guide fix worked and broke nothing? | Change only that, run `evaluate` on the same 20 tuning questions, compare. Must go up: superseded answers citing no cancelled guide (1 of 4). Must not get worse: recall, MRR, answers citing a needed page, unanswerable refused, answerable refused. Read every answer that changed, and add a test that a cancelled guide's passage never reaches the model |
+
 ## Exercises
 1. Open `datasets/faa/manifest.csv`. Change one character of a checksum and run `uv run python -m scripts.fetch_faa_dataset --offline`. What does it report? Undo the change.
 2. Write one `unanswerable` question for the FAA corpus as a golden-set line, and run `uv run python -m app.cli check-golden-set` on it. (Don't commit it yet.)
