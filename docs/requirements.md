@@ -100,7 +100,7 @@ The specification leaves these open. Each has a proposed assumption that the des
 | A-8 | Frontend | API-only plus OpenAPI/Swagger UI. A minimal demo UI is optional in Phase 9. |
 | A-9 | Tenant fairness | One tenant's 1,000-document batch should not starve another tenant's single upload. Handled with per-tenant in-flight limits (Phase 5). |
 | A-10 | Retention and erasure | Deletion is a hard delete of the stored object, chunks and vectors, with a tombstone row kept for audit. Conversations that cited a deleted document keep the citation snapshot but mark it unavailable. |
-| A-11 | Embedding model | One embedding model per deployment at a time (default: OpenAI `text-embedding-3-small`, 1,536 dimensions, to be confirmed in Phase 3). Changing the model means a new vector collection and a re-index. |
+| A-11 | Embedding model | One embedding model per deployment at a time (default: OpenAI `text-embedding-3-small`, 1,536 dimensions, confirmed on 2026-12-25 in [ADR-0016](adr/0016-openai-small-embedding-model.md)). Changing the model means a new vector collection and a re-index. |
 | A-12 | Cost limits | Per-tenant monthly token budgets are out of scope initially. Usage is recorded so budgets can be added. |
 | A-13 | Data sources | Ingestion is upload-based. Connectors that pull from S3 buckets or RDBMS tables (shown in the reference diagram) are out of scope until after Phase 9. |
 

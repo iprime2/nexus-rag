@@ -168,6 +168,20 @@ The owner asked for the full answers, so all three are recorded as **answer give
 | R8 | Gemini is down for 3 of 20 questions | They are errors, not refusals. They are left out of the answer scores, the report says INCOMPLETE and the command exits with 1, so the scores must not be quoted. Their searches ran, so they still count for recall and MRR |
 | R9 | Reversed results changed MRR, not recall | The same five results are there, so recall is unchanged. The right page moved from the top to the bottom, so MRR fell |
 
+## 14. Choosing the embedding model (2026-12-25)
+
+**Scenario:** OpenAI's large embedding model costs 6.5 times more than the small one. The easy assumption is that the expensive one finds more pages.
+
+**What we did:** embedded the same 1,016 chunks and 20 tuning questions with both, and compared them with the metrics we already had. Small found 14 of 16 pages, large 13 of 16. The owner chose OpenAI over local models first, then confirmed the small one ([ADR-0016](../adr/0016-openai-small-embedding-model.md)).
+
+- **Public scores make the shortlist, your own questions decide.** A benchmark averages over other people's documents.
+- **One question is 6 points here.** With 16 questions, 14 against 13 is noise. The honest claim is "no gain for the extra money", not "small is better".
+- **Look at single questions, not only the average.** Large moved the "OpSpec A025" page from position 363 to 7, and pushed another right page from 4 to 10. The totals hide both.
+- **Order matters.** The score limit depends on the model, so the model is fixed before chunk size and score limit are tuned.
+- **Open models are a real production option,** mainly when documents can't leave the network or volume makes an API expensive. Neither applies here today.
+
+**Interview question:** *"Why didn't you use the better embedding model?"* I measured it on my own questions. It cost 6.5 times more and found no more pages, so I kept the small one and wrote down what would change my mind.
+
 ## Exercises
 1. Open `datasets/faa/manifest.csv`. Change one character of a checksum and run `uv run python -m scripts.fetch_faa_dataset --offline`. What does it report? Undo the change.
 2. Write one `unanswerable` question for the FAA corpus as a golden-set line, and run `uv run python -m app.cli check-golden-set` on it. (Don't commit it yet.)
