@@ -27,11 +27,12 @@ File: [`eval/golden_set.jsonl`](../eval/golden_set.jsonl), one question per line
 | `evidence` | `[{doc_id, page, quote}]`: where the answer is written; `doc_id` must be in `datasets/faa/manifest.csv` |
 | `written_by` | `owner` or `claude` (honest attribution) |
 | `verified_on` | Date the owner checked the answer against the page; `null` = **draft**, skipped by eval runs |
+| `split` | `tuning` (used to try settings) or `final` (the sealed exam, run once at the end); see the [metric spec §5](specs/ev-retrieval-metrics.md) |
 | `notes` | Optional |
 
 Example line:
 ```json
-{"id": "q001", "type": "factual", "question": "What must a maintenance record entry contain?", "answerable": true, "expected_answer": "…", "evidence": [{"doc_id": "AC 43-9D", "page": 5, "quote": "…"}], "written_by": "owner", "verified_on": "2026-12-15"}
+{"id": "q001", "type": "factual", "question": "What must a maintenance record entry contain?", "answerable": true, "expected_answer": "…", "evidence": [{"doc_id": "AC 43-9D", "page": 5, "quote": "…"}], "written_by": "owner", "verified_on": "2026-12-15", "split": "tuning"}
 ```
 
 ### Question types (mapped to the customer requirements)
@@ -62,12 +63,12 @@ The metric *functions* are core logic: the owner writes their spec when we build
 
 | Metric | Layer | Definition | How it's computed |
 |---|---|---|---|
-| **Hit@5** | Retrieval | % of answerable questions where an evidence `(doc_id, page)` is among the top-5 retrieved chunks | Automatic |
+| **Recall@5 and MRR** | Retrieval | Is an evidence `(doc_id, page)` among the top-5 retrieved chunks, and how near the top ([spec](specs/ev-retrieval-metrics.md)); recall@5 was called Hit@5 in the first plan | Automatic |
 | **Citation correctness** | Generation | % of answers whose citations include an evidence page | Automatic |
 | **Refusal correctness** | Generation | Unanswerable: % correctly refused. Answerable: % wrongly refused. Both are reported. | Automatic (refusal is a structured field in the answer) |
 | **Superseded avoidance** | Generation | % of `superseded` answers that cite no cancelled document | Automatic |
 | **Answer correctness** | Generation | correct / partial / wrong against `expected_answer` | Owner grades the baseline by hand; later an LLM judge (RAGAS), calibrated against the owner's grades |
-| **Latency p50 / p95** | System | End-to-end `ask` time, plus time per stage | Automatic |
+| **Latency p50 / p95** | System | End-to-end `ask` time; time per stage is in the traces (Langfuse) | Automatic |
 
 ## 4. Reports
 - Saved as `eval/reports/<date>-<label>.md`, never edited after the run.
@@ -89,5 +90,5 @@ The metric *functions* are core logic: the owner writes their spec when we build
 | ✅ 2026-11-25 | Owner downloaded the 5 PDFs in a browser and pinned their SHA-256 (`--offline --pin`) |
 | ✅ 2026-12-24 | Claude drafted 30 questions (11 factual, 6 superseded, 7 exact term, 6 unanswerable) |
 | ✅ 2026-12-24 | Owner checked all 30 on a sheet with pictures of the cited pages |
-| Next | Metric specs (owner) → metric code → first run |
+| Next | [Metric spec](specs/ev-retrieval-metrics.md) (owner) → metric code → ✅ [first run](../eval/reports/2026-12-24-baseline.md) (2026-12-24) → the owner grades the answers |
 | **2027-01-04** | Baseline report + CI check on retrieval |

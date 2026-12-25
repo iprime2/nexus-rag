@@ -42,7 +42,7 @@ from app.ingestion.embedding.provider import EmbeddingProvider
 from app.llm.chain import LLMClient
 from app.llm.models import Completed, LLMRequest, ProviderError, TextDelta, UsageReport
 from app.llm.prompts import INSUFFICIENT_EVIDENCE_SIGNAL, PROMPT_VERSION
-from app.retrieval import ChunkReader, SearchError, search
+from app.retrieval import ChunkReader, SearchError, SearchResult, search
 from app.vectorstore import VectorStore
 
 logger = structlog.get_logger(__name__)
@@ -95,6 +95,7 @@ class Prepared:
     started: float  # loop time, for timings
     retrieval_ms: int
     trace: Span  # still open: ``stream`` ends it
+    results: tuple[SearchResult, ...]  # what search found, before the gate (evaluation reads it)
 
 
 class AnswerService:
@@ -130,15 +131,15 @@ class AnswerService:
             tenant, text_input=question, metadata={"top_k": top_k, "question_chars": len(question)}
         )
         try:
-            outcome = await self._retrieve(tenant, question, top_k, trace)
+            outcome, results = await self._retrieve(tenant, question, top_k, trace)
         except BaseException as error:
             trace.end(error)
             raise
-        return Prepared(outcome, started, _ms(loop.time() - started), trace)
+        return Prepared(outcome, started, _ms(loop.time() - started), trace, tuple(results))
 
     async def _retrieve(
         self, tenant: TenantContext, question: str, top_k: int, trace: Span
-    ) -> AssembledPrompt | InsufficientEvidence:
+    ) -> tuple[AssembledPrompt | InsufficientEvidence, list[SearchResult]]:
         with trace.step(
             "embed_question", "embedding", text_input=question, model=self.settings.embedding_model
         ) as step:
@@ -191,7 +192,7 @@ class AnswerService:
                         "context_tokens": outcome.context_tokens,
                     },
                 )
-        return outcome
+        return outcome, results
 
     async def answer(self, tenant: TenantContext, question: str, *, top_k: int = 5) -> Answer:
         """Both phases at once (the CLI). The API calls them separately, to

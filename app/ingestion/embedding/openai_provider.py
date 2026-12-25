@@ -21,6 +21,9 @@ if TYPE_CHECKING:
 
 # 408 and 409 are temporary on OpenAI's side too (the SDK's own retry list).
 _RETRYABLE_STATUSES = frozenset({408, 409, 429})
+# OpenAI answers 429 both for "too fast" and for "no credit left"; only the error
+# code or type tells them apart.
+_OUT_OF_CREDIT = frozenset({"insufficient_quota", "credit_balance_exhausted"})
 
 
 class OpenAIEmbeddingProvider:
@@ -52,6 +55,13 @@ class OpenAIEmbeddingProvider:
             )
         except openai.APIStatusError as error:
             status = error.status_code
+            if error.code in _OUT_OF_CREDIT or error.type in _OUT_OF_CREDIT:
+                raise ProviderError(
+                    f"The embedding account is out of credit (HTTP {status}).",
+                    retryable=False,
+                    status=status,
+                    out_of_credit=True,
+                ) from error
             raise ProviderError(
                 f"Embedding request failed with HTTP {status}.",
                 retryable=status in _RETRYABLE_STATUSES or status >= 500,

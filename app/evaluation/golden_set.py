@@ -15,6 +15,8 @@ from typing import Literal, Self
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 QuestionType = Literal["factual", "superseded", "unanswerable", "exact_term"]
+# "final" questions are the sealed exam: never used to choose settings (EV1).
+Split = Literal["tuning", "final"]
 
 
 class Evidence(BaseModel):
@@ -39,6 +41,7 @@ class GoldenQuestion(BaseModel):
     evidence: list[Evidence] = Field(default_factory=list)
     written_by: Literal["owner", "claude"]  # honest attribution; see docs/evaluation-plan.md
     verified_on: date | None = None  # None = draft: not yet checked against the source page
+    split: Split  # no default: a forgotten label must be an error
     notes: str = ""
 
     @property

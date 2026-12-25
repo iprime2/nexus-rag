@@ -94,6 +94,104 @@ Example with three questions, right page at position 1, at position 2, and not f
 
 **Owner's answers:** all four types matched correctly; "superseded" was explained.
 
+## 9. Improve without fooling yourself (EV lesson 3, 2026-12-24)
+
+| Idea | Picture | In NexusRAG |
+|---|---|---|
+| **Baseline** | Step on the scale before the diet | The first measured run, before any setting changes |
+| **One change at a time** | Diet *and* running in one week: which one worked? | Chunk size and score limit are tried separately |
+| **Overfitting** | Memorising the exam paper, then failing a new one | Settings that fit our 30 questions but not real users |
+| **Split** | Practice papers and a sealed exam | 20 tuning questions, 10 final check questions (EV1) |
+| **CI check** | A smoke alarm | GitHub fails the pull request when search scores drop |
+
+**Where each setting acts:** the score limit runs *after* the search, so it can't change recall@5, only how often the system refuses. Chunk size changes both.
+
+**Owner's answers.** Q34 (two settings changed at once) correct: neither change can take the credit, so try them one by one. Q35 partly: the owner picked the final check column as closest to real users; which setting to ship (A: 14/20 and 8/10, over B: 19/20 and 5/10, which overfitted) was given. For the spec, recall was first scored by position (3/5); it is 1 when the page is in the top 5 and 0 when it isn't.
+
+## 10. The evaluation run (EV S3)
+
+```mermaid
+flowchart LR
+    Q[Golden questions<br/>tuning split] --> C{Tenant holds exactly<br/>the 5 guides?}
+    C -- no --> X[Stop, nothing paid]
+    C -- yes --> A[Answer service<br/>same code as the API]
+    A --> O[Outcome per question:<br/>found, cited, refused, error]
+    O --> S[Scores] --> R[Report]
+```
+
+| Choice | Why | Without it |
+|---|---|---|
+| Use the real answer service | The score describes what users get | We would grade a copy that drifts from the product |
+| Match documents by checksum | A title can be anything | A wrong or old file gives a believable but wrong score |
+| An error is neither a refusal nor a wrong answer | An outage says nothing about quality | A model outage would *improve* the refusal score |
+| Pause, then wait 20 s and 40 s on temporary failures | The free model tier limits calls per minute | We would measure the rate limit |
+| Never overwrite a report | It is a record | Old numbers change silently |
+
+"Out of credit" (HTTP 429, the same status as "too fast") now stops at once with `EMBEDDING_OUT_OF_CREDIT`: waiting doesn't add money.
+
+## 11. Reading the baseline (EV S4, 2026-12-24)
+
+Report: [2026-12-24-baseline.md](../../eval/reports/2026-12-24-baseline.md), 20 tuning questions, one run.
+
+| Finding | Evidence | Possible fix (none chosen yet) |
+|---|---|---|
+| **Cancelled guides leak into answers.** The biggest problem | 3 of 4 superseded answers cite a cancelled guide. Q014 is wrong because of it: the old AC 43-9C sends the inspection entry to the airframe record only, the new AC 43-9D allows either. Q011 is right by luck: old and new say the same | Let a document be marked as cancelled by *another* document, and leave it out of search |
+| **Exact codes get lost.** | Q020 ("OpSpec A025"): the code is in AC 43-9D, but its page isn't in the top 5 | Keyword search next to vector search (H4) |
+| **The score limit did nothing.** | All 4 refusals of unanswerable questions came from the model. Their best scores (0.40 to 0.48) are above the 0.30 limit and overlap the answerable ones (0.46 to 0.76) | No limit separates the two groups cleanly; raising it saves a model call at best |
+| **A right answer without a source** | Q018 is correct but cites nothing | Prompt or a retry; look at more cases first |
+
+**Read with care:** 16 answerable questions, so one question moves recall by about 6 points. The model's wording can change between runs. A wide citation (several chunks merged, such as p. 318-321) makes "cites a needed page" easier to reach.
+
+## 12. The smoke alarm (EV S5)
+
+```mermaid
+flowchart LR
+    V[Saved vectors<br/>in the repo] --> D[(Real Postgres<br/>and Qdrant)]
+    D --> S[Our search code] --> M[recall@5, MRR]
+    M --> F{Below the<br/>saved floor?}
+    F -- yes --> R[Red: don't merge]
+    F -- no --> G[Green]
+```
+
+- **Repeatable beats fresh.** The embedding API returned slightly different vectors for the same text. A check that fails without a code change gets ignored.
+- **Only direction matters.** Cosine search ignores a vector's length, so each number can be squeezed into one byte. The scores stayed the same.
+- **It was tested by breaking search on purpose:** 3 results instead of 5, reversed order, best result lost, wrong distance measure. All four turned it red.
+- **A bug it helped find:** a test that left rows behind made another test fail, but only in some orders. The cleanup now runs after every integration test.
+
+## 13. Review gate (2026-12-24)
+
+The owner asked for the full answers, so all three are recorded as **answer given**.
+
+| # | Question | Answer |
+|---|---|---|
+| R7 | Needed page 9; results are pages 1, 9, 4, 9, 2 | Recall@5 = 1 (found, counted once). Reciprocal rank = 1/2 (stops at the first hit, position 2) |
+| R8 | Gemini is down for 3 of 20 questions | They are errors, not refusals. They are left out of the answer scores, the report says INCOMPLETE and the command exits with 1, so the scores must not be quoted. Their searches ran, so they still count for recall and MRR |
+| R9 | Reversed results changed MRR, not recall | The same five results are there, so recall is unchanged. The right page moved from the top to the bottom, so MRR fell |
+
+## 14. Choosing the embedding model (2026-12-25)
+
+**Scenario:** OpenAI's large embedding model costs 6.5 times more than the small one. The easy assumption is that the expensive one finds more pages.
+
+**What we did:** embedded the same 1,016 chunks and 20 tuning questions with both, and compared them with the metrics we already had. Small found 14 of 16 pages, large 13 of 16. The owner chose OpenAI over local models first, then confirmed the small one ([ADR-0016](../adr/0016-openai-small-embedding-model.md)).
+
+- **Public scores make the shortlist, your own questions decide.** A benchmark averages over other people's documents.
+- **One question is 6 points here.** With 16 questions, 14 against 13 is noise. The honest claim is "no gain for the extra money", not "small is better".
+- **Look at single questions, not only the average.** Large moved the "OpSpec A025" page from position 363 to 7, and pushed another right page from 4 to 10. The totals hide both.
+- **Order matters.** The score limit depends on the model, so the model is fixed before chunk size and score limit are tuned.
+- **Open models are a real production option,** mainly when documents can't leave the network or volume makes an API expensive. Neither applies here today.
+
+**Interview question:** *"Why didn't you use the better embedding model?"* I measured it on my own questions. It cost 6.5 times more and found no more pages, so I kept the small one and wrote down what would change my mind.
+
+## 15. Defense D7–D9 (2026-12-25)
+
+The owner asked for the full answers, so all three are recorded as **answer given**.
+
+| # | Question | Answer |
+|---|---|---|
+| D7 | `enumerate(results[:k])` without `start=1`: what happens when the right page is first? | `ZeroDivisionError`, because position is 0 and the score is 1 / 0. It crashes on the best possible result. At position 2 it returns 1 / 1, a perfect score for a second place, so other results are silently too high |
+| D8 | "Your recall@5 is 0.88, so your system is good, right?" | Not enough to say so. Recall checks only that the right page was found, not that the answer was right: q014 had its page at position 3 and still followed a cancelled guide. 3 of 4 superseded answers cite one. And it is 14 of 16 questions, so one question moves it by 6 points |
+| D9 | How do you prove the cancelled-guide fix worked and broke nothing? | Change only that, run `evaluate` on the same 20 tuning questions, compare. Must go up: superseded answers citing no cancelled guide (1 of 4). Must not get worse: recall, MRR, answers citing a needed page, unanswerable refused, answerable refused. Read every answer that changed, and add a test that a cancelled guide's passage never reaches the model |
+
 ## Exercises
 1. Open `datasets/faa/manifest.csv`. Change one character of a checksum and run `uv run python -m scripts.fetch_faa_dataset --offline`. What does it report? Undo the change.
 2. Write one `unanswerable` question for the FAA corpus as a golden-set line, and run `uv run python -m app.cli check-golden-set` on it. (Don't commit it yet.)

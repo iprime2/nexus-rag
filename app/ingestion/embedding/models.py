@@ -47,7 +47,8 @@ class ProviderError(Exception):
 
     ``retryable`` is V4: 429, 5xx, timeouts and dropped connections are worth
     another try; 400/401/403/404 are not. ``retry_after`` is the server's
-    ``Retry-After`` in seconds, if it sent one.
+    ``Retry-After`` in seconds, if it sent one. ``out_of_credit`` is a 429 that
+    waiting can't fix: the account has to be topped up.
     """
 
     def __init__(
@@ -57,8 +58,10 @@ class ProviderError(Exception):
         retryable: bool,
         status: int | None = None,
         retry_after: float | None = None,
+        out_of_credit: bool = False,
     ) -> None:
         super().__init__(message)
         self.retryable = retryable
         self.status = status
         self.retry_after = retry_after
+        self.out_of_credit = out_of_credit

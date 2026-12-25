@@ -87,6 +87,11 @@ async def _send_with_retries(
         try:
             return await provider.embed(texts)
         except ProviderError as error:
+            if error.out_of_credit:
+                raise EmbeddingError(
+                    "EMBEDDING_OUT_OF_CREDIT",
+                    "The embedding account is out of credit. Top it up, then try again.",
+                ) from error
             if not error.retryable:
                 raise EmbeddingError(
                     "EMBEDDING_REJECTED",

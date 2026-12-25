@@ -17,8 +17,8 @@ from typing import TYPE_CHECKING
 import pytest
 from alembic import command
 from alembic.config import Config
+from sqlalchemy import Engine, text
 from sqlalchemy import create_engine as create_sync_engine
-from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 import app.db.models  # noqa: F401  (registers every table on Base.metadata)
@@ -76,6 +76,28 @@ def db_settings() -> Iterator[Settings]:
         admin.dispose()
 
 
+@pytest.fixture(scope="session")
+def cleanup_engine(db_settings: Settings) -> Iterator[Engine]:
+    engine = create_sync_engine(db_settings.database_url)
+    yield engine
+    engine.dispose()
+
+
+@pytest.fixture(autouse=True)
+def empty_tables_afterwards(cleanup_engine: Engine) -> Iterator[None]:
+    """Each test leaves empty tables behind, whichever way it wrote to them.
+
+    Autouse, because a test that only runs the CLI opens its own connections and
+    would otherwise leave rows for whichever test comes next.
+    """
+    yield
+    # One TRUNCATE over every model table handles foreign keys between them
+    # (cheap at this size; revisit when tables grow).
+    tables = ", ".join(f'"{name}"' for name in Base.metadata.tables)
+    with cleanup_engine.begin() as conn:
+        conn.execute(text(f"TRUNCATE {tables}"))
+
+
 @pytest.fixture
 async def engine(db_settings: Settings) -> AsyncIterator[AsyncEngine]:
     engine = create_engine(db_settings)
@@ -86,11 +108,6 @@ async def engine(db_settings: Settings) -> AsyncIterator[AsyncEngine]:
 @pytest.fixture
 async def session_factory(engine: AsyncEngine) -> AsyncIterator[async_sessionmaker[AsyncSession]]:
     yield create_sessionmaker(engine)
-    # Each test leaves empty tables behind. One TRUNCATE over every model table
-    # handles foreign keys between them (cheap at this size; revisit when tables grow).
-    tables = ", ".join(f'"{name}"' for name in Base.metadata.tables)
-    async with engine.begin() as conn:
-        await conn.execute(text(f"TRUNCATE {tables}"))
 
 
 # Shared by the ingest tests (W2b CLI path and H1 uploads).

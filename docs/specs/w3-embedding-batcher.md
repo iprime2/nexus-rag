@@ -69,6 +69,7 @@ async def embed_chunks(
 | `EMBEDDING_RATE_LIMITED` | still 429 after `max_attempts` |
 | `EMBEDDING_UNAVAILABLE` | still 5xx, timeout or connection errors after `max_attempts` |
 | `EMBEDDING_REJECTED` | 400/401/403/404: at once, no retry |
+| `EMBEDDING_OUT_OF_CREDIT` | 429 because the account has no credit left: at once, no retry (added in EV S3) |
 | `EMBEDDING_BAD_RESPONSE` | wrong vector count or length |
 | `CHUNK_TOO_LARGE` | one chunk exceeds `max_tokens` |
 | `EMBEDDING_NOT_CONFIGURED` | the OpenAI provider is built without `NEXUS_OPENAI_API_KEY` (added while building) |
