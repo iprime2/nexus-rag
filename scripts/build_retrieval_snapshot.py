@@ -4,8 +4,10 @@
 
 Needed after a change of chunk size, chunking code, embedding model or tuning
 questions, once the tenant holds the five guides ingested with that change.
-Chunk vectors are read from Qdrant; only the questions are embedded again
-(one small request each). The final questions stay sealed: they are left out.
+Chunk vectors are read from Qdrant. Embedded again are only the questions (one
+small request each) and guides cancelled in the tenant, whose vectors are gone:
+the search check needs them, because it cancels those guides itself. The final
+questions stay sealed: they are left out.
 """
 
 import argparse
@@ -24,6 +26,8 @@ from app.db.session import create_engine, create_sessionmaker
 from app.evaluation.corpus import CorpusError, ManifestDocument, load_corpus
 from app.evaluation.golden_set import GoldenQuestion, validate_golden_set
 from app.evaluation.snapshot import Snapshot, SnapshotChunk, save_snapshot
+from app.ingestion.chunking import Chunk
+from app.ingestion.embedding.batcher import embed_chunks
 from app.ingestion.embedding.factory import create_embedding_provider
 from app.ingestion.ingest import pipeline_version
 from app.vectorstore.qdrant import create_client
@@ -93,6 +97,19 @@ async def build(settings: Settings, tenant_slug: str) -> Snapshot:
     ordered = sorted(chunks, key=lambda c: (corpus.doc_ids[c.document_id], c.chunk_index))
     vectors = await read_vectors(settings, [c.id for c in ordered])
     provider = create_embedding_provider(settings)
+    gone = [c for c in ordered if str(c.id) not in vectors]
+    withdrawn = corpus.cancelled - corpus.cancelled_searchable
+    if lost := {corpus.doc_ids[c.document_id] for c in gone} - withdrawn:
+        raise CorpusError(f"vectors missing in Qdrant for {', '.join(sorted(lost))}")
+    again = await embed_chunks(
+        [
+            Chunk(i, c.content, c.token_count, c.page_start, c.page_end, c.section_path)
+            for i, c in enumerate(gone)
+        ],
+        provider,
+        settings.embedding,
+    )
+    vectors |= {str(c.id): vector for c, vector in zip(gone, again, strict=True)}
     question_vectors = {}
     for question_id, text in questions.items():  # one by one, as a user's question is embedded
         ((_, question_vectors[question_id]),) = await provider.embed([text])

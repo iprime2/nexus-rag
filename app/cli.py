@@ -412,6 +412,8 @@ async def run_evaluate(session: AsyncSession, settings: Settings, args: argparse
         commit=code_commit,
         golden_set_commit=golden_set_commit,
         settings={
+            "cancelled documents in the search": ", ".join(sorted(corpus.cancelled_searchable))
+            or "none",
             "chunking": corpus.pipeline_version,
             "top k": str(args.top_k),
             "score limit": str(settings.evidence_threshold),
