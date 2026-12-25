@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.auth.service import create_tenant, issue_api_key
 from app.core.config import Settings
 from app.db.models import Document
+from app.ingestion.cancellation import cancel_document
 from app.ingestion.embedding.fake import FakeEmbeddingProvider
 from app.main import create_app
 from app.vectorstore.fake import InMemoryVectorStore
@@ -163,6 +164,30 @@ async def test_the_same_file_again_is_200_with_the_same_document(
     assert (first.status_code, second.status_code) == (201, 200)
     assert second.json()["outcome"] == "duplicate"
     assert second.json()["document"]["id"] == first.json()["document"]["id"]
+
+
+async def test_uploading_a_cancelled_file_again_does_not_bring_it_back(
+    client: AsyncClient, session_factory: Factory, store: InMemoryVectorStore
+) -> None:
+    """CG spec test 3: the uploader is told the document is cancelled."""
+    key = await new_key(session_factory)
+    first = await client.post("/v1/documents", content=multipart(BODY), headers=headers(key))
+    assert first.json()["document"]["status"] == "ACTIVE"
+    document_id = uuid.UUID(first.json()["document"]["id"])
+    async with session_factory() as session:
+        tenant_id = (await session.get_one(Document, document_id)).tenant_id
+        await session.rollback()
+        await cancel_document(session, store, tenant_id=tenant_id, document_id=document_id)
+
+    again = await client.post("/v1/documents", content=multipart(BODY), headers=headers(key))
+
+    assert again.status_code == 200
+    assert again.json()["outcome"] == "duplicate"
+    assert again.json()["document"]["id"] == str(document_id)
+    assert again.json()["document"]["status"] == "CANCELLED"
+    assert store.points == {}
+    fetched = await client.get(f"/v1/documents/{document_id}", headers=headers(key))
+    assert fetched.json()["status"] == "CANCELLED"
 
 
 async def test_two_identical_uploads_at_once_give_one_document(

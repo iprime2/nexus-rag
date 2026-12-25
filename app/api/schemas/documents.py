@@ -22,6 +22,9 @@ class VersionView(BaseModel):
 class DocumentView(BaseModel):
     id: uuid.UUID
     title: str | None
+    # ACTIVE or CANCELLED. A cancelled document is kept but never used for answers,
+    # and uploading its file again doesn't change that (CG).
+    status: str
     created_at: datetime
     version: VersionView
 
@@ -30,6 +33,7 @@ class DocumentView(BaseModel):
         return cls(
             id=document.id,
             title=document.title,
+            status=document.status,
             created_at=document.created_at,
             version=VersionView(
                 id=version.id,
