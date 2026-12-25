@@ -30,7 +30,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
 from app.core.ids import new_id
-from app.db.models import Document, DocumentVersion, VersionStatus
+from app.db.models import Document, DocumentStatus, DocumentVersion, VersionStatus
 from app.ingestion.chunk_store import save_chunks
 from app.ingestion.chunking import Chunk, TokenCounter, chunk_pages
 from app.ingestion.extraction import (
@@ -50,6 +50,14 @@ log = structlog.get_logger(__name__)
 # partial unique index uq_document_versions_tenant_checksum_live).
 _DEAD_STATES = (VersionStatus.DELETED.value, VersionStatus.FAILED.value)
 LIVE_CHECKSUM_CONSTRAINT = "uq_document_versions_tenant_checksum_live"
+
+
+class DocumentCancelledError(Exception):
+    """The file belongs to a cancelled document. Only a restore brings it back (CG rule 2)."""
+
+    def __init__(self, document_id: uuid.UUID) -> None:
+        super().__init__(f"document {document_id} is cancelled")
+        self.document_id = document_id
 
 
 @dataclass(frozen=True, slots=True)
@@ -105,7 +113,8 @@ async def ingest_file(
     path: Path,
     counter: TokenCounter,
 ) -> IngestResult:
-    """Ingest ``path`` for ``tenant_id``. Raises ``ExtractionError`` for unusable files.
+    """Ingest ``path`` for ``tenant_id``. Raises ``ExtractionError`` for unusable
+    files and ``DocumentCancelledError`` for a file whose document is cancelled.
 
     Does not commit (see the module docstring).
     """
@@ -121,6 +130,10 @@ async def ingest_file(
 
     version = await find_live_version(session, tenant_id, checksum)
     reused = version is not None
+    if version is not None:
+        document = await session.get_one(Document, version.document_id)
+        if document.status == DocumentStatus.CANCELLED.value:
+            raise DocumentCancelledError(document.id)
     if version is None:
         # Same bytes not seen before in this tenant: register a new document.
         document_id, version_id = new_id(), new_id()

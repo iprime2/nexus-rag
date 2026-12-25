@@ -1,6 +1,6 @@
 # Cancelled guides spec (CG)
 
-- **Status:** Draft, waiting for the owner's approval
+- **Status:** Approved by the owner (2026-12-25)
 - **Authorship:** the **owner chose** the design (CG1 A, CG2 A) and the rules S1 to S4, all as Claude recommended, and decided that the tests follow from S1, S2 and S3. Claude wrote the questions, the recommendations, rules 5 to 8, the test wording and the text.
 - **Lesson:** [06-evaluation-concepts.md](../learning/06-evaluation-concepts.md), section 16
 
@@ -26,6 +26,9 @@ After this change a person can mark a document as cancelled, and it stops being 
 6. **Both commands can be repeated** with the same result.
 7. **Restored means searchable.** The document becomes active only after its vectors are back. If embedding or Qdrant fails, it stays cancelled.
 8. **Cancelled while it is being indexed:** the cancellation wins, and the vectors just written are removed.
+9. **Only a searchable document can be cancelled.** One that was never indexed gives a clear error. (Added while building S2. Otherwise a failed first upload would free the file's checksum, and uploading it again would create a second, valid copy, against rule 2.)
+
+**Known limit:** cancelling and restoring the same document at the same moment can leave it active without vectors, so it is missing from the search. Running `ingest` on the file repairs it. Accepted because an operator runs both commands by hand.
 
 ## 4. Spec tests
 | # | Situation | Expected | From |
@@ -39,7 +42,8 @@ After this change a person can mark a document as cancelled, and it stops being 
 | 7 | Every passage about the question is in cancelled documents | Refusal, no model call | S4 |
 | 8 | Tenant A cancels tenant B's document | "Not found"; B's document unchanged | rule 5 |
 | 9 | Restore while embedding fails | Still cancelled; no vectors left | rule 7 |
-| 10 | Cancel between writing the vectors and activation | Still cancelled; no vectors left | rule 8 |
+| 10 | Cancel between writing the vectors and activation | Still cancelled; no vectors left; a restore still works | rule 8 |
+| 11 | Cancel a document that was never indexed | Refused; document unchanged | rule 9 |
 
 ## 5. Two traps in today's code
 - **The CLI re-indexes a known file.** `ingest` on a file it already has rebuilds its chunks and vectors, so a cancelled guide would return to Qdrant (tests 3 and 4 differ for this reason).

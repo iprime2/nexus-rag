@@ -245,7 +245,7 @@ Tables added beyond the suggested list: `api_keys`, `ingestion_batches`, `ingest
 ### documents
 - `UNIQUE (tenant_id, id)`: target for composite foreign keys.
 - `UNIQUE (tenant_id, external_id) WHERE external_id IS NOT NULL AND deleted_at IS NULL` (partial unique index). This enforces assumption A-1 and frees the identifier after deletion.
-- `status`: `ACTIVE | DELETING | DELETED`. Retrieval only returns `ACTIVE`.
+- `status`: `ACTIVE | CANCELLED | DELETING | DELETED`. Retrieval only returns `ACTIVE`. `CANCELLED` means a person withdrew the document (for example a replaced FAA guide): its chunks and file stay, its vectors are removed, and only a restore makes it active again ([spec](specs/cg-cancelled-guides.md)).
 - `current_version_id`: FK to `document_versions(id)`, nullable until the first version is indexed. **A document with no indexed version is not searchable.**
 - Index: `(tenant_id, created_at DESC)` for listing.
 
@@ -306,6 +306,8 @@ Tables added beyond the suggested list: `api_keys`, `ingestion_batches`, `ingest
 | **Persist chunks** | 1 txn: delete existing chunks for the version + bulk insert new chunks + job → `EMBEDDING` (fenced by `attempt`) | Retry-safe: a re-run replaces rather than appends. |
 | **Index (vectors)** | Qdrant upserts are outside any DB txn (idempotent by deterministic IDs) | Postgres is updated only after Qdrant confirms the write (`wait=true`). |
 | **Complete** | 1 txn: job → `COMPLETED`, version → `ACTIVE`, previous version → `SUPERSEDED`, `documents.current_version_id` swap | Readers see either the old or the new version, never a mix. |
+| **Cancel document** | 1 txn: lock the document, `documents.status = CANCELLED` | Hidden at the commit. The vectors are deleted afterwards; if Qdrant is down, running the command again finishes it. |
+| **Restore document** | Vectors written outside any DB txn, then 1 txn: `documents.status = ACTIVE` | Visible only once its vectors are back. |
 | **Delete document** | 1 txn: `documents.status = DELETING` + enqueue cleanup job row | Excluded from retrieval immediately. Cleanup is async and idempotent. |
 
 ## 6. Connection budget
