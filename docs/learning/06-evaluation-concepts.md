@@ -294,6 +294,16 @@ By page, two of the three weak answers looked fine. So the sentence score points
 | R14 | Someone removes the document check. When is the result wrong? | Partly: old version data would come back. The bug itself: answer given | When a cancelled guide is searchable again. Its copy of the sentence would count as "found", so the score would reward an answer from a cancelled source |
 | R15 | Small chunks cut a sentence in two; both halves are in the top 5. What do the scores say? | Didn't name the scores. ✅ Added a good point: the two halves take two of the five places, so the model gets less context | By page: found. By sentence: not found (S1) |
 
+## 24. Defense D13–D15 (SR, 2026-12-26)
+
+The owner asked for the full answers, so all three are recorded as **answer given**.
+
+| # | Question | Answer |
+|---|---|---|
+| D13 | `letters_and_digits("At 5 psi!")`, and is `letters_and_digits("--")` in the cleaned "Check the oil"? | `at5psi`, then `True`. Nothing is left of `--`, and an empty text is inside every text. So a quote like that would count as found everywhere; `Quote` and the golden-set checker refuse it |
+| D14 | "Recall was 94%, now you report 81%. Did your system get worse?" | No. The search and the answers are the same; the measuring is stricter. By page it is still 94%. The new score asks whether the model saw the sentence, and it agrees with the graded answers. Never compare a page score with a sentence score |
+| D15 | "Why not show 10 passages instead of 5?" | It can help one of the three: the sentences are at ranks 6, 82 and 322, so 13 of 16 becomes at most 14. About twice the text per question costs more and can distract the model. Worth testing on the tuning questions, but the other two need a better search |
+
 ## Exercises
 1. Open `datasets/faa/manifest.csv`. Change one character of a checksum and run `uv run python -m scripts.fetch_faa_dataset --offline`. What does it report? Undo the change.
 2. Write one `unanswerable` question for the FAA corpus as a golden-set line, and run `uv run python -m app.cli check-golden-set` on it. (Don't commit it yet.)
