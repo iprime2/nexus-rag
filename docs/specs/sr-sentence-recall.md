@@ -1,6 +1,6 @@
 # Sentence recall spec (SR)
 
-- **Status:** Draft, waiting for the owner's approval
+- **Status:** Approved by the owner (2026-12-26), with option A in section 5
 - **Authorship:** the **owner** picked the relaxed matching rule in lesson 2 and chose S1 to S4, all as Claude recommended. Claude wrote the questions, the recommendations, rules 5 to 7, the test table with its results, and the text. The owner was asked for the results of tests 1 to 3 and took the recommendations instead, so those are recorded as **answer given**.
 - **Lessons:** [06-evaluation-concepts.md](../learning/06-evaluation-concepts.md), sections 17, 20 and 21
 - **Extends:** [ev-retrieval-metrics.md](ev-retrieval-metrics.md). Its page scores stay as they are.

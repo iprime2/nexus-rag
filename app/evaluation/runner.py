@@ -14,7 +14,7 @@ import structlog
 from app.core.tenancy import TenantContext
 from app.evaluation.corpus import Corpus
 from app.evaluation.golden_set import GoldenQuestion
-from app.evaluation.metrics import RetrievedPages
+from app.evaluation.metrics import RetrievedPages, RetrievedText
 from app.generation.models import Citation
 from app.generation.service import Answer, AnswerError, AnswerService
 from app.retrieval import SearchResult
@@ -30,6 +30,7 @@ _STOPS_THE_RUN = frozenset({"EMBEDDING_FAILED"})
 @dataclass(frozen=True, slots=True)
 class Retrieved:
     pages: RetrievedPages
+    text: RetrievedText
     score: float
 
 
@@ -77,7 +78,7 @@ async def _ask(
     for wait in (*RETRY_WAITS_SECONDS, None):
         try:
             prepared = await service.prepare(tenant, question.question, top_k=top_k)
-            retrieved = tuple(Retrieved(_pages(corpus, r), r.score) for r in prepared.results)
+            retrieved = tuple(_retrieved(corpus, r) for r in prepared.results)
             answer = await service.complete(tenant, prepared)
         except AnswerError as failure:
             if failure.code in _STOPS_THE_RUN:
@@ -90,6 +91,11 @@ async def _ask(
             cited = tuple(_pages(corpus, c) for c in answer.citations)
             return Outcome(question, retrieved, answer, cited, None)
     return Outcome(question, retrieved, None, (), error)
+
+
+def _retrieved(corpus: Corpus, result: SearchResult) -> Retrieved:
+    pages = _pages(corpus, result)
+    return Retrieved(pages, RetrievedText(pages.doc_id, result.content), result.score)
 
 
 def _pages(corpus: Corpus, source: SearchResult | Citation) -> RetrievedPages:

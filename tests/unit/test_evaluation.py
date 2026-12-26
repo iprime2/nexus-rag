@@ -9,10 +9,10 @@ import pytest
 
 from app.evaluation.corpus import Corpus
 from app.evaluation.golden_set import Evidence, GoldenQuestion
-from app.evaluation.metrics import RetrievedPages
+from app.evaluation.metrics import RetrievedPages, RetrievedText
 from app.evaluation.report import RunInfo, render
 from app.evaluation.runner import Outcome, Retrieved, run_questions
-from app.evaluation.scores import Share, score
+from app.evaluation.scores import SearchScores, Share, score
 from app.generation.service import Answer, AnswerError
 from app.ingestion.embedding import ProviderError as EmbeddingProviderError
 from app.llm.fake import FakeLLM
@@ -27,6 +27,7 @@ from tests.unit.generation.test_service import (
 )
 
 DOC, OLD = "AC 43-9D", "AC 43-9C"
+SENTENCE = "Check the engine oil every 50 hours."
 
 
 def question(number: int = 1, *, page: int = 12, **overrides: Any) -> GoldenQuestion:
@@ -36,7 +37,7 @@ def question(number: int = 1, *, page: int = 12, **overrides: Any) -> GoldenQues
         "question": QUESTION,
         "answerable": True,
         "expected_answer": "Every 50 hours.",
-        "evidence": [Evidence(doc_id=DOC, page=page, quote="x")],
+        "evidence": [Evidence(doc_id=DOC, page=page, quote=SENTENCE)],
         "written_by": "claude",
         "verified_on": date(2026, 12, 24),
         "split": "tuning",
@@ -96,6 +97,7 @@ async def test_an_outcome_holds_what_was_found_and_what_was_cited() -> None:
     assert outcome.retrieved is not None
     (found,) = outcome.retrieved
     assert found.pages == RetrievedPages(DOC, 12, 12) and found.score == pytest.approx(1.0)
+    assert found.text == RetrievedText(DOC, SENTENCE)
     assert outcome.cited == (RetrievedPages(DOC, 12, 12),)
     assert outcome.answer is not None and outcome.error is None
     assert waits == []  # one question: nothing to pause between
@@ -173,7 +175,7 @@ async def test_it_pauses_between_questions() -> None:
 def outcome(
     q: GoldenQuestion,
     *,
-    found: Sequence[RetrievedPages] | None = (),
+    found: Sequence[Retrieved] | None = (),
     refused: bool = False,
     cited: Sequence[RetrievedPages] = (),
     error: str | None = None,
@@ -191,7 +193,7 @@ def outcome(
     )
     return Outcome(
         question=q,
-        retrieved=None if found is None else tuple(Retrieved(p, 0.5) for p in found),
+        retrieved=None if found is None else tuple(found),
         answer=None if error else answer,
         cited=tuple(cited),
         error=error,
@@ -201,22 +203,27 @@ def outcome(
 RIGHT, WRONG = RetrievedPages(DOC, 12, 12), RetrievedPages(DOC, 1, 1)
 CANCELLED = frozenset({OLD})
 
+# Search results: the sentence, only its page, or neither.
+FOUND = Retrieved(RIGHT, RetrievedText(DOC, SENTENCE), 0.5)
+PAGE_ONLY = Retrieved(RIGHT, RetrievedText(DOC, "Another part of page 12."), 0.5)
+ELSEWHERE = Retrieved(WRONG, RetrievedText(DOC, "Page 1."), 0.5)
+
 
 def test_search_scores_skip_unanswerable_questions() -> None:
     scores = score(
         [
-            outcome(question(1), found=[RIGHT]),
-            outcome(question(2), found=[WRONG, RIGHT]),
-            outcome(question(3), found=[WRONG]),
-            outcome(question(4, type="unanswerable"), found=[WRONG], refused=True),
+            outcome(question(1), found=[FOUND]),
+            outcome(question(2), found=[ELSEWHERE, PAGE_ONLY]),
+            outcome(question(3), found=[ELSEWHERE]),
+            outcome(question(4, type="unanswerable"), found=[ELSEWHERE], refused=True),
         ],
         CANCELLED,
         k=5,
     )
 
     assert scores.searched == 3
-    assert scores.recall == pytest.approx(2 / 3)
-    assert scores.mrr == pytest.approx(0.5)
+    assert scores.by_page == SearchScores(2 / 3, 0.5)
+    assert scores.by_sentence == SearchScores(1 / 3, 1 / 3)
 
 
 def test_refusals_are_counted_on_both_sides() -> None:
@@ -269,7 +276,7 @@ def test_a_superseded_answer_must_not_cite_a_cancelled_document() -> None:
 def test_errors_are_left_out_of_every_answer_score_and_counted() -> None:
     scores = score(
         [
-            outcome(question(1), found=[RIGHT], error="LLM_UNAVAILABLE"),
+            outcome(question(1), found=[FOUND], error="LLM_UNAVAILABLE"),
             outcome(question(2), found=None, error="VECTOR_STORE_UNAVAILABLE"),
             outcome(question(3, type="unanswerable"), error="LLM_UNAVAILABLE"),
         ],
@@ -278,7 +285,8 @@ def test_errors_are_left_out_of_every_answer_score_and_counted() -> None:
     )
 
     assert scores.errors == 3
-    assert (scores.searched, scores.recall) == (1, 1.0)  # question 2 was never searched
+    assert scores.by_sentence == scores.by_page == SearchScores(1.0, 1.0)
+    assert scores.searched == 1  # question 2 was never searched
     assert scores.right_refusals == Share(0, 0)
     assert scores.wrong_refusals == Share(0, 0)
     assert scores.latency_p50_ms is None
@@ -287,7 +295,7 @@ def test_errors_are_left_out_of_every_answer_score_and_counted() -> None:
 def test_nothing_searched_gives_no_score_instead_of_zero() -> None:
     scores = score([outcome(question(1), found=None, error="X")], CANCELLED, k=5)
 
-    assert scores.recall is None and scores.mrr is None
+    assert scores.by_page is None and scores.by_sentence is None
 
 
 def test_latency_percentiles_use_real_measurements() -> None:
@@ -311,19 +319,26 @@ INFO = RunInfo(
 
 
 def test_the_report_says_who_wrote_the_questions_and_what_ran() -> None:
-    outcomes = [outcome(question(1), found=[WRONG, RIGHT], cited=[RIGHT])]
+    outcomes = [
+        outcome(question(1), found=[ELSEWHERE, FOUND], cited=[RIGHT]),
+        outcome(question(2), found=[PAGE_ONLY], refused=True),
+    ]
 
     text = render(INFO, score(outcomes, CANCELLED, k=5), outcomes)
 
     assert "abc1234" in text and "def5678" in text and "w2/500-50" in text
     assert "written by an LLM" in text  # the plan requires this disclosure
-    assert "| Recall@5 | 1.00 |" in text
-    assert "| MRR | 0.50 |" in text
+    assert "| Recall@5 by sentence | 0.50 |" in text
+    assert "| MRR by sentence | 0.25 |" in text
+    assert "| Recall@5 by page | 1.00 |" in text
+    assert "| MRR by page | 0.75 |" in text
+    assert "| q001 | factual | 2 | 2 |" in text
+    assert "| q002 | factual | not found | 1 |" in text  # right page, wrong passage
     assert "INCOMPLETE" not in text
 
 
 def test_a_run_with_errors_is_marked_incomplete_at_the_top() -> None:
-    outcomes = [outcome(question(1), found=[RIGHT], error="LLM_UNAVAILABLE")]
+    outcomes = [outcome(question(1), found=[FOUND], error="LLM_UNAVAILABLE")]
 
     text = render(INFO, score(outcomes, CANCELLED, k=5), outcomes)
 
@@ -332,7 +347,7 @@ def test_a_run_with_errors_is_marked_incomplete_at_the_top() -> None:
 
 
 def test_an_answer_cannot_break_the_reports_layout() -> None:
-    broken = outcome(question(1), found=[RIGHT])
+    broken = outcome(question(1), found=[FOUND])
     assert broken.answer is not None
     answer = replace(broken.answer, answer="line one\n## Fake heading\n| a | b |")
 

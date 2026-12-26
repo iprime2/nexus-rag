@@ -4,9 +4,16 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 
-from app.evaluation.metrics import RetrievedPages, reciprocal_rank
+from app.evaluation.metrics import RetrievedPages
 from app.evaluation.runner import Outcome
-from app.evaluation.scores import Scores, cites_needed_page, needed_pages
+from app.evaluation.scores import (
+    Scores,
+    SearchScores,
+    cites_needed_page,
+    needed_pages,
+    page_rank,
+    sentence_rank,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -35,8 +42,8 @@ def render(info: RunInfo, scores: Scores, outcomes: Sequence[Outcome]) -> str:
         "",
         "| Score | Result | Better |",
         "|---|---|---|",
-        f"| Recall@{scores.k} | {_number(scores.recall)} | higher |",
-        f"| MRR | {_number(scores.mrr)} | higher |",
+        *_search_rows("sentence", scores.by_sentence, scores.k),
+        *_search_rows("page", scores.by_page, scores.k),
         f"| Answers that cite a needed page | {scores.citations_correct} | higher |",
         f"| Unanswerable questions refused | {scores.right_refusals} | higher |",
         f"| Answerable questions refused | {scores.wrong_refusals} | lower |",
@@ -45,7 +52,9 @@ def render(info: RunInfo, scores: Scores, outcomes: Sequence[Outcome]) -> str:
         f"| Time per question, p50 / p95 | {_ms(scores.latency_p50_ms)} / "
         f"{_ms(scores.latency_p95_ms)} | lower |",
         "",
-        f"Recall and MRR average over {scores.searched} answerable questions.",
+        f"Recall and MRR average over {scores.searched} answerable questions. By sentence: a "
+        "passage held the sentence with the answer, so the model saw it. By page: a passage came "
+        "from its page. Reports before 2026-12-26 have the page scores only.",
         "",
         "## What ran",
         "",
@@ -57,8 +66,8 @@ def render(info: RunInfo, scores: Scores, outcomes: Sequence[Outcome]) -> str:
         "",
         "## Questions",
         "",
-        "| Id | Type | Needed page at | Best score | Result |",
-        "|---|---|---|---|---|",
+        "| Id | Type | Sentence at | Page at | Best score | Result |",
+        "|---|---|---|---|---|---|",
         *(_row(o, scores.k) for o in outcomes),
         "",
         "## Answers, for grading by hand",
@@ -81,12 +90,15 @@ def render(info: RunInfo, scores: Scores, outcomes: Sequence[Outcome]) -> str:
 
 
 def _row(o: Outcome, k: int) -> str:
-    position = "-"
+    sentence = page = "-"
     if o.question.answerable and o.retrieved is not None:
-        rank = reciprocal_rank(needed_pages(o), [r.pages for r in o.retrieved], k=k)
-        position = str(round(1 / rank)) if rank else "not found"
+        sentence, page = _position(sentence_rank(o, k)), _position(page_rank(o, k))
     best = f"{o.retrieved[0].score:.3f}" if o.retrieved else "-"
-    return f"| {o.question.id} | {o.question.type} | {position} | {best} | {_result(o)} |"
+    return f"| {o.question.id} | {o.question.type} | {sentence} | {page} | {best} | {_result(o)} |"
+
+
+def _position(rank: float) -> str:
+    return str(round(1 / rank)) if rank else "not found"
 
 
 def _result(o: Outcome) -> str:
@@ -117,8 +129,16 @@ def _cell(text: str) -> str:
     return " ".join(text.split()).replace("|", "\\|")
 
 
-def _number(value: float | None) -> str:
-    return "not measured" if value is None else f"{value:.2f}"
+def _search_rows(kind: str, scores: SearchScores | None, k: int) -> list[str]:
+    recall, mrr = (
+        ("not measured", "not measured")
+        if scores is None
+        else (f"{scores.recall:.2f}", f"{scores.mrr:.2f}")
+    )
+    return [
+        f"| Recall@{k} by {kind} | {recall} | higher |",
+        f"| MRR by {kind} | {mrr} | higher |",
+    ]
 
 
 def _ms(value: int | None) -> str:
