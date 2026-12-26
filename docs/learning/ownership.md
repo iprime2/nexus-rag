@@ -130,6 +130,7 @@ _Baseline set 2026-11-25 (mentor review): 32 modules, 0 owner-written. Owner con
 | `evaluation/metrics.py` | Recall@k and reciprocal rank for one question, plus the average | EV | Claude | **spec** (owner): MRR position scores and not-found rule, page ranges are hits, unanswerable questions left out; 20/10 split chosen (EV1). Answers given: recall ignores the position, best position counts | not yet |
 | `evaluation/corpus.py`, `runner.py`, `scores.py`, `report.py`, CLI `evaluate` | Checks the tenant holds the dataset, asks the questions through the real answer service, counts the scores, writes the report | EV | Claude | glue; score definitions from the evaluation plan (E3) | not yet |
 | `evaluation/snapshot.py`, `scripts/build_retrieval_snapshot.py`, `test_retrieval_floor.py` | Saved vectors, and the check that fails when search gets worse | EV | Claude | chose where the vectors live (EV2) and when the check fails (EV3), both as recommended | not yet |
+| `evaluation/metrics.py` (`Quote`, `RetrievedText`, `letters_and_digits`), sentence scores in `scores.py` and `report.py` | Scores search by the sentence with the answer, next to the page scores | SR | Claude | **spec**: relaxed matching rule picked by the owner; S1 to S4 chosen, all as recommended; tests 1 to 3 answers given; review gate R13 ❌ then explained, R14 partly right, R15 answer given plus a good point of the owner's own; **defense** D13–D15 answers given (2026-12-26) | not yet |
 
 ## Scripts and datasets
 

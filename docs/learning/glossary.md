@@ -77,6 +77,7 @@ See `docs/PROJECT_STATUS.md` and [ADR-0014](../adr/0014-revised-v1-schedule.md) 
 | Recall@5 | Recall at 5 | Share of the needed pages that are in the top 5 search results. With one needed page per question it equals Hit@5 |
 | MRR | Mean reciprocal rank | Average of 1 ÷ position of the first right page (not found = 0). Shows how near the top the right page is |
 | CG | Cancelled guides | The step that keeps cancelled documents out of the answers. CG1 and CG2 are its two design choices |
+| SR | Sentence recall | The step that scores search by the sentence with the answer, not only by its page |
 | Superseded | — | Replaced by a newer document or version. It may still exist, but must not be used for answers |
 | MTEB | Massive Text Embedding Benchmark | A public test set for comparing embedding models. Useful for a shortlist; our own questions decide |
 | Overfitting | — | Settings that fit the test questions so closely that they do worse on new ones |

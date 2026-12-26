@@ -12,7 +12,9 @@ from collections.abc import Iterable, Mapping
 from datetime import date
 from typing import Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
+
+from app.evaluation.metrics import letters_and_digits
 
 QuestionType = Literal["factual", "superseded", "unanswerable", "exact_term"]
 # "final" questions are the sealed exam: never used to choose settings (EV1).
@@ -27,6 +29,14 @@ class Evidence(BaseModel):
     doc_id: str = Field(min_length=1)  # as in datasets/faa/manifest.csv
     page: int = Field(ge=1)  # 1-based, like the page numbers our extractor stores
     quote: str = Field(min_length=1)  # the supporting sentence, copied from the page
+
+    @field_validator("quote")
+    @classmethod
+    def _can_be_searched_for(cls, quote: str) -> str:
+        # Caught here, before an evaluation spends money: the sentence score needs it (SR).
+        if not letters_and_digits(quote):
+            raise ValueError("the quote has no letters or digits")
+        return quote
 
 
 class GoldenQuestion(BaseModel):

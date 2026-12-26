@@ -248,6 +248,62 @@ The owner asked for the full answers, so all three are recorded as **answer give
 | D11 | Why not tell the model in the prompt to ignore cancelled guides? | ✅ Better to take the old passages out of the search, so the top 5 holds relevant passages and not the old and new version of the same text | Also: the old guide's text doesn't say it is cancelled, so the model can't know. And a prompt is a request, not a guarantee; such rules belong in backend code |
 | D12 | One more question is refused than before. Did you make it worse? | Answer given | For that question the user gets less, but the old answer was right by luck: its only source was a cancelled guide. The valid sentence is at rank 6, a search problem that existed before and is now visible. Overall 13 answers are correct instead of 11, and no answer about a replaced guide cites a cancelled one |
 
+## 20. Two teachers (SR lesson 1, 2026-12-25)
+A helper may bring five pieces of paper to an open-book exam. Page 37 was cut in two, and only the top piece came; the answer is on the bottom piece. Teacher 1 asks "is it from page 37?" (yes). Teacher 2 asks "is the answer on it?" (no). Only Teacher 2 predicts whether the student can answer.
+
+| Question | Page at place | Sentence at place | By page | By sentence |
+|---|---|---|---|---|
+| A | 1 | 1 | yes | yes |
+| B | 2 | 7 | yes | no |
+| C | 4 | 4 | yes | yes |
+| D | not found | not found | no | no |
+| **Recall@5** | | | 3 of 4 | 2 of 4 |
+
+The first wording was too hard; after the simpler one the owner got C and D right.
+
+## 21. Finding a sentence in PDF text (SR lesson 2, 2026-12-26)
+Comparing character by character misses 12 of our 16 quotes, although each is there: the PDF text has a line break in the middle. Some words are even split (`Airworthine ss Re le ase`). So both texts are cleaned the same way first: keep only letters and digits, in lower case.
+
+| Passage, looking for "Check the oil level daily" | Strict | Relaxed |
+|---|---|---|
+| `Check the oil level daily` | match | match |
+| `Check the oil` (new line) `level dai ly` | no | match |
+| `Check the oil level weekly` | no | no |
+
+The owner chose the relaxed rule as the right one; Claude filled in the table.
+
+## 22. Does the new score tell the truth? (SR result, 2026-12-26)
+A score is useful when it agrees with what users get. The same 16 answers, sorted by the new score:
+
+| | Correct | Partial | Wrong |
+|---|---|---|---|
+| Sentence found (13) | 13 | 0 | 0 |
+| Sentence not found (3) | 0 | 1 | 2 |
+
+By page, two of the three weak answers looked fine. So the sentence score points at the real problem: search, not the writing.
+
+**It also says which fix can work.** The missing sentences are at ranks 6, 82 and 322. Showing more passages can reach rank 6. It can't reach 82 or 322: those need a better search (for example keyword search next to vectors) or other chunk sizes.
+
+**Interview question:** *"How do you know your metric is any good?"* I compared it with answers graded by a person. Every question where the sentence was found had a correct answer, and none where it wasn't. With 16 questions that is a good sign, not proof.
+
+## 23. Review gate R13–R15 (SR, 2026-12-26)
+
+| # | Question | Owner's answer | Full answer |
+|---|---|---|---|
+| R13 | Looking for "Drain the tank" in "Do not drain the tank": found or not? Is that a problem? | ❌ Said not found, because the meanings are opposite. ✅ Right that it would be a problem | **Found.** The code compares letters, not meaning: `drainthetank` is inside `donotdrainthetank`. In practice our quotes are long and copied word for word, so it doesn't happen today. The fix is a longer quote, not more cleaning |
+| R14 | Someone removes the document check. When is the result wrong? | Partly: old version data would come back. The bug itself: answer given | When a cancelled guide is searchable again. Its copy of the sentence would count as "found", so the score would reward an answer from a cancelled source |
+| R15 | Small chunks cut a sentence in two; both halves are in the top 5. What do the scores say? | Didn't name the scores. ✅ Added a good point: the two halves take two of the five places, so the model gets less context | By page: found. By sentence: not found (S1) |
+
+## 24. Defense D13–D15 (SR, 2026-12-26)
+
+The owner asked for the full answers, so all three are recorded as **answer given**.
+
+| # | Question | Answer |
+|---|---|---|
+| D13 | `letters_and_digits("At 5 psi!")`, and is `letters_and_digits("--")` in the cleaned "Check the oil"? | `at5psi`, then `True`. Nothing is left of `--`, and an empty text is inside every text. So a quote like that would count as found everywhere; `Quote` and the golden-set checker refuse it |
+| D14 | "Recall was 94%, now you report 81%. Did your system get worse?" | No. The search and the answers are the same; the measuring is stricter. By page it is still 94%. The new score asks whether the model saw the sentence, and it agrees with the graded answers. Never compare a page score with a sentence score |
+| D15 | "Why not show 10 passages instead of 5?" | It can help one of the three: the sentences are at ranks 6, 82 and 322, so 13 of 16 becomes at most 14. About twice the text per question costs more and can distract the model. Worth testing on the tuning questions, but the other two need a better search |
+
 ## Exercises
 1. Open `datasets/faa/manifest.csv`. Change one character of a checksum and run `uv run python -m scripts.fetch_faa_dataset --offline`. What does it report? Undo the change.
 2. Write one `unanswerable` question for the FAA corpus as a golden-set line, and run `uv run python -m app.cli check-golden-set` on it. (Don't commit it yet.)

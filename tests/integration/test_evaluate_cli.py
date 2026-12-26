@@ -114,7 +114,7 @@ async def test_evaluate_end_to_end(
     assert code == 0
     (report,) = reports.iterdir()
     text = report.read_text(encoding="utf-8")
-    assert "| Recall@5 | 1.00 |" in text and "| MRR | 1.00 |" in text
+    assert "| Recall@5 by sentence | 1.00 |" in text and "| MRR by page | 1.00 |" in text
     assert "| Answers that cite a needed page | 1 of 1 (100%) |" in text
     assert "| Unanswerable questions refused | 1 of 1 (100%) |" in text
     assert "q003" not in text  # the final question was not touched

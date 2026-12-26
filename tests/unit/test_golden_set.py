@@ -115,6 +115,16 @@ def test_evidence_must_cite_a_document_in_the_dataset_manifest() -> None:
     assert errors == ["line 1: unknown doc_id 'AC 99-1' (not in the dataset manifest)"]
 
 
+def test_a_quote_without_letters_or_digits_is_an_error() -> None:
+    # It would count as found in every passage (docs/specs/sr-sentence-recall.md, rule 6).
+    bad = question(evidence=[{"doc_id": "AC 43-9D", "page": 1, "quote": "--"}])
+
+    valid, errors = check(bad)
+
+    assert valid == 0
+    assert len(errors) == 1 and "no letters or digits" in errors[0]
+
+
 def test_a_superseded_trap_must_be_answered_from_an_active_document() -> None:
     # The whole point of the trap: the expected answer comes from the current revision.
     bad = question(type="superseded", evidence=[{"doc_id": "AC 43-9C", "page": 3, "quote": "x"}])
