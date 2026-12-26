@@ -248,6 +248,30 @@ The owner asked for the full answers, so all three are recorded as **answer give
 | D11 | Why not tell the model in the prompt to ignore cancelled guides? | ✅ Better to take the old passages out of the search, so the top 5 holds relevant passages and not the old and new version of the same text | Also: the old guide's text doesn't say it is cancelled, so the model can't know. And a prompt is a request, not a guarantee; such rules belong in backend code |
 | D12 | One more question is refused than before. Did you make it worse? | Answer given | For that question the user gets less, but the old answer was right by luck: its only source was a cancelled guide. The valid sentence is at rank 6, a search problem that existed before and is now visible. Overall 13 answers are correct instead of 11, and no answer about a replaced guide cites a cancelled one |
 
+## 20. Two teachers (SR lesson 1, 2026-12-25)
+A helper may bring five pieces of paper to an open-book exam. Page 37 was cut in two, and only the top piece came; the answer is on the bottom piece. Teacher 1 asks "is it from page 37?" (yes). Teacher 2 asks "is the answer on it?" (no). Only Teacher 2 predicts whether the student can answer.
+
+| Question | Page at place | Sentence at place | By page | By sentence |
+|---|---|---|---|---|
+| A | 1 | 1 | yes | yes |
+| B | 2 | 7 | yes | no |
+| C | 4 | 4 | yes | yes |
+| D | not found | not found | no | no |
+| **Recall@5** | | | 3 of 4 | 2 of 4 |
+
+The first wording was too hard; after the simpler one the owner got C and D right.
+
+## 21. Finding a sentence in PDF text (SR lesson 2, 2026-12-26)
+Comparing character by character misses 12 of our 16 quotes, although each is there: the PDF text has a line break in the middle. Some words are even split (`Airworthine ss Re le ase`). So both texts are cleaned the same way first: keep only letters and digits, in lower case.
+
+| Passage, looking for "Check the oil level daily" | Strict | Relaxed |
+|---|---|---|
+| `Check the oil level daily` | match | match |
+| `Check the oil` (new line) `level dai ly` | no | match |
+| `Check the oil level weekly` | no | no |
+
+The owner chose the relaxed rule as the right one; Claude filled in the table.
+
 ## Exercises
 1. Open `datasets/faa/manifest.csv`. Change one character of a checksum and run `uv run python -m scripts.fetch_faa_dataset --offline`. What does it report? Undo the change.
 2. Write one `unanswerable` question for the FAA corpus as a golden-set line, and run `uv run python -m app.cli check-golden-set` on it. (Don't commit it yet.)
