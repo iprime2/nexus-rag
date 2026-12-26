@@ -1,4 +1,4 @@
-"""Rebuild the saved vectors behind the search check on GitHub (EV S5).
+"""Rebuild the saved passages and vectors behind the search check on GitHub (EV S5).
 
     uv run python -m scripts.build_retrieval_snapshot --tenant faa
 
@@ -118,7 +118,9 @@ async def build(settings: Settings, tenant_slug: str) -> Snapshot:
         embedding_model=settings.embedding_model,
         dimensions=settings.embedding_dimensions,
         chunks=tuple(
-            SnapshotChunk(corpus.doc_ids[c.document_id], c.chunk_index, c.page_start, c.page_end)
+            SnapshotChunk(
+                corpus.doc_ids[c.document_id], c.chunk_index, c.page_start, c.page_end, c.content
+            )
             for c in ordered
         ),
         chunk_vectors=[vectors[str(c.id)] for c in ordered],

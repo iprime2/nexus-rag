@@ -1,6 +1,6 @@
 """The search check (EV S5): did a change make search worse on the tuning questions?
 
-Loads the saved vectors into real Postgres and Qdrant, cancels the guides the
+Loads the saved passages and their vectors into real Postgres and Qdrant, cancels the guides the
 FAA cancelled (CG) and runs the product's own ``search``. The vectors never
 change, so any drop comes from our code (EV3).
 Accepting a drop means lowering ``eval/retrieval_floor.json`` in the same pull
@@ -19,7 +19,15 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.config import Settings
 from app.core.tenancy import TenantContext
-from app.evaluation.metrics import Page, RetrievedPages, mean, recall_at_k, reciprocal_rank
+from app.evaluation.metrics import (
+    Page,
+    Quote,
+    RetrievedPages,
+    RetrievedText,
+    mean,
+    recall_at_k,
+    reciprocal_rank,
+)
 from app.evaluation.snapshot import below_floor, load_snapshot
 from app.ingestion.cancellation import cancel_document
 from app.ingestion.chunk_store import chunk_id, save_chunks
@@ -47,13 +55,12 @@ async def test_search_is_not_worse_than_the_saved_scores(
     snapshot = load_snapshot(EVAL / "retrieval_snapshot.bin.gz")
     floor = json.loads((EVAL / "retrieval_floor.json").read_text(encoding="utf-8"))
     golden = map(json.loads, (EVAL / "golden_set.jsonl").read_text(encoding="utf-8").splitlines())
-    needed = {q["id"]: [Page(e["doc_id"], e["page"]) for e in q["evidence"]] for q in golden}
-
+    evidence = {q["id"]: q["evidence"] for q in golden}
     cancelled = cancelled_guides()
 
     client = create_client(vector_settings)
     store = QdrantVectorStore(client, vector_settings.vector_store)
-    recalls, ranks = [], []
+    scores: dict[str, list[float]] = {name: [] for name in floor}
     try:
         async with session_factory() as session:
             tenant = await make_tenant(session)
@@ -71,7 +78,7 @@ async def test_search_is_not_worse_than_the_saved_scores(
                     [
                         Chunk(
                             chunk_index=c.chunk_index,
-                            content="(not needed to score search)",
+                            content=c.content,
                             token_count=1,
                             page_start=c.page_start,
                             page_end=c.page_end,
@@ -109,15 +116,20 @@ async def test_search_is_not_worse_than_the_saved_scores(
                     vector,
                     dimensions=snapshot.dimensions,
                 )
+                quotes = [Quote(e["doc_id"], e["quote"]) for e in evidence[question_id]]
+                texts = [RetrievedText(doc_ids[r.document_id], r.content) for r in found]
+                scores["sentence_recall_at_5"].append(recall_at_k(quotes, texts, k=5))
+                scores["sentence_mrr"].append(reciprocal_rank(quotes, texts, k=5))
+                needed = [Page(e["doc_id"], e["page"]) for e in evidence[question_id]]
                 pages = [
                     RetrievedPages(doc_ids[r.document_id], r.page_start, r.page_end) for r in found
                 ]
-                recalls.append(recall_at_k(needed[question_id], pages, k=5))
-                ranks.append(reciprocal_rank(needed[question_id], pages, k=5))
+                scores["page_recall_at_5"].append(recall_at_k(needed, pages, k=5))
+                scores["page_mrr"].append(reciprocal_rank(needed, pages, k=5))
     finally:
         await client.close()
 
-    measured = {"recall_at_5": mean(recalls), "mrr": mean(ranks)}
+    measured = {name: mean(values) for name, values in scores.items()}
     assert below_floor(floor, measured) == []
     if below_floor(measured, floor):
         warnings.warn(f"search improved; raise the floor to {measured}", stacklevel=1)

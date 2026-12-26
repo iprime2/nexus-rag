@@ -4,8 +4,8 @@
 |---|---|
 | `golden_set.jsonl` | The golden question set, one JSON object per line. 30 questions; all checked by the owner on 2026-12-24 |
 | `reports/` | One report per evaluation run, never edited; grades by hand are in a file next to it |
-| `retrieval_snapshot.bin.gz` | Saved vectors of the five guides and the 16 answerable tuning questions, for the search check on GitHub |
-| `retrieval_floor.json` | The lowest search scores the check accepts. Raised on 2026-12-25 when cancelled guides left the search (recall@5 0.875 → 0.9375, MRR 0.677 → 0.755) |
+| `retrieval_snapshot.bin.gz` | Saved passages (text and vectors) of the five guides and the 16 answerable tuning questions, for the search check on GitHub |
+| `retrieval_floor.json` | The lowest search scores the check accepts. Raised on 2026-12-25 when cancelled guides left the search (recall@5 0.875 → 0.9375, MRR 0.677 → 0.755). Since 2026-12-26 it also holds the scores by sentence |
 
 The format, question types, metrics and process are in [docs/evaluation-plan.md](../docs/evaluation-plan.md).
 
@@ -32,7 +32,7 @@ It asks for that tenant's API key, asks the 20 tuning questions through the same
 `--split final` is the sealed exam: run it once, after the settings are chosen.
 
 ## The search check on GitHub
-`tests/integration/test_retrieval_floor.py` runs with the integration tests and fails when recall@5 or MRR drops below `retrieval_floor.json`. It cancels the guides the manifest calls cancelled first, with the product's own code, so it also fails if a cancelled guide gets back into the search.
+`tests/integration/test_retrieval_floor.py` runs with the integration tests and fails when recall@5 or MRR, by sentence or by page, drops below `retrieval_floor.json`. It cancels the guides the manifest calls cancelled first, with the product's own code, so it also fails if a cancelled guide gets back into the search.
 
 | It fails because | Do this |
 |---|---|

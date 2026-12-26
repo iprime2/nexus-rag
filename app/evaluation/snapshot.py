@@ -1,8 +1,9 @@
-"""Saved vectors for the search check on GitHub (EV S5, decisions EV2 and EV3).
+"""Saved passages and vectors for the search check on GitHub (EV S5, decisions EV2 and EV3).
 
 Embedding the same text twice gives slightly different numbers, enough to swap
 two results with almost equal scores. Saved vectors make the check repeatable,
-free and possible without a key.
+free and possible without a key. The text of each passage is there because the
+scores by sentence look for the answer in it (SR); the guides are public FAA documents.
 
 File: gzip of one JSON line, then every vector as signed bytes (chunks first,
 then questions in the header's order). Each vector is stretched so its largest
@@ -30,6 +31,7 @@ class SnapshotChunk:
     chunk_index: int
     page_start: int
     page_end: int
+    content: str
 
 
 @dataclass(frozen=True, slots=True)

@@ -1,4 +1,6 @@
 {
-  "recall_at_5": 0.9375,
-  "mrr": 0.7552083333333334
+  "sentence_recall_at_5": 0.8125,
+  "sentence_mrr": 0.6375,
+  "page_recall_at_5": 0.9375,
+  "page_mrr": 0.7552083333333334
 }
