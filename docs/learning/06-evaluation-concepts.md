@@ -286,6 +286,14 @@ By page, two of the three weak answers looked fine. So the sentence score points
 
 **Interview question:** *"How do you know your metric is any good?"* I compared it with answers graded by a person. Every question where the sentence was found had a correct answer, and none where it wasn't. With 16 questions that is a good sign, not proof.
 
+## 23. Review gate R13–R15 (SR, 2026-12-26)
+
+| # | Question | Owner's answer | Full answer |
+|---|---|---|---|
+| R13 | Looking for "Drain the tank" in "Do not drain the tank": found or not? Is that a problem? | ❌ Said not found, because the meanings are opposite. ✅ Right that it would be a problem | **Found.** The code compares letters, not meaning: `drainthetank` is inside `donotdrainthetank`. In practice our quotes are long and copied word for word, so it doesn't happen today. The fix is a longer quote, not more cleaning |
+| R14 | Someone removes the document check. When is the result wrong? | Partly: old version data would come back. The bug itself: answer given | When a cancelled guide is searchable again. Its copy of the sentence would count as "found", so the score would reward an answer from a cancelled source |
+| R15 | Small chunks cut a sentence in two; both halves are in the top 5. What do the scores say? | Didn't name the scores. ✅ Added a good point: the two halves take two of the five places, so the model gets less context | By page: found. By sentence: not found (S1) |
+
 ## Exercises
 1. Open `datasets/faa/manifest.csv`. Change one character of a checksum and run `uv run python -m scripts.fetch_faa_dataset --offline`. What does it report? Undo the change.
 2. Write one `unanswerable` question for the FAA corpus as a golden-set line, and run `uv run python -m app.cli check-golden-set` on it. (Don't commit it yet.)

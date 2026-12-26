@@ -60,6 +60,7 @@ No new dependency. S4 makes about 20 small calls each to OpenAI embeddings and G
 ## 7. Known limits
 - A very short sentence could match by accident. Today every tuning sentence is in one or two passages of its guide, so this doesn't happen.
 - Letters and digits only means `1 1/2` and `11/2` look the same. The rest of the sentence keeps them apart.
+- The rule compares text, not meaning: "Drain the tank" is inside "Do not drain the tank". Our quotes are long and copied word for word from the right guide, so this hasn't happened. A new quote should be a whole sentence, not a few words (review question R13).
 - The score is about search, not about the written answer.
 
 ## 8. Result (S4, 2026-12-26)
