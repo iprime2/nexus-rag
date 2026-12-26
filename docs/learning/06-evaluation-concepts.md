@@ -272,6 +272,20 @@ Comparing character by character misses 12 of our 16 quotes, although each is th
 
 The owner chose the relaxed rule as the right one; Claude filled in the table.
 
+## 22. Does the new score tell the truth? (SR result, 2026-12-26)
+A score is useful when it agrees with what users get. The same 16 answers, sorted by the new score:
+
+| | Correct | Partial | Wrong |
+|---|---|---|---|
+| Sentence found (13) | 13 | 0 | 0 |
+| Sentence not found (3) | 0 | 1 | 2 |
+
+By page, two of the three weak answers looked fine. So the sentence score points at the real problem: search, not the writing.
+
+**It also says which fix can work.** The missing sentences are at ranks 6, 82 and 322. Showing more passages can reach rank 6. It can't reach 82 or 322: those need a better search (for example keyword search next to vectors) or other chunk sizes.
+
+**Interview question:** *"How do you know your metric is any good?"* I compared it with answers graded by a person. Every question where the sentence was found had a correct answer, and none where it wasn't. With 16 questions that is a good sign, not proof.
+
 ## Exercises
 1. Open `datasets/faa/manifest.csv`. Change one character of a checksum and run `uv run python -m scripts.fetch_faa_dataset --offline`. What does it report? Undo the change.
 2. Write one `unanswerable` question for the FAA corpus as a golden-set line, and run `uv run python -m app.cli check-golden-set` on it. (Don't commit it yet.)

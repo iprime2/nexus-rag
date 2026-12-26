@@ -61,3 +61,24 @@ No new dependency. S4 makes about 20 small calls each to OpenAI embeddings and G
 - A very short sentence could match by accident. Today every tuning sentence is in one or two passages of its guide, so this doesn't happen.
 - Letters and digits only means `1 1/2` and `11/2` look the same. The rest of the sentence keeps them apart.
 - The score is about search, not about the written answer.
+
+## 8. Result (S4, 2026-12-26)
+[Report](../../eval/reports/2026-12-26-sentence-scores.md), same settings and guides as the [run before](../../eval/reports/2026-12-25-cancelled-guides-out.md). Nothing in the search or the answers was changed, so only the measuring is new.
+
+| Score | By page | By sentence |
+|---|---|---|
+| Recall@5 | 15 of 16 | **13 of 16** |
+| MRR | 0.74 | 0.63 |
+
+**The new score lines up with the answers.** Claude compared every answer with the run of 2026-12-25: the facts are the same, so the grades the owner confirmed there still fit.
+
+| | Correct | Partial | Wrong |
+|---|---|---|---|
+| Sentence in the top 5 (13 questions) | 13 | 0 | 0 |
+| Sentence not in the top 5 (q011, q020, q021) | 0 | 1 | 2 |
+
+By page, q011 and q021 counted as found although their answers were wrong and partial. Sixteen questions are few, so this is a good sign, not proof.
+
+**What it says about the next step:** all three weak answers are search problems, not writing problems. On the saved vectors, q011's sentence is at rank 6, q021's at 82 and q020's at 322. Showing a few more passages can help q011 only.
+
+The live scores differ a little from the GitHub check (MRR 0.63 against 0.6375) because the questions are embedded again in a run. The p95 of 6.8 s from the run before did not come back (now 1.4 s).

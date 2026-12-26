@@ -57,7 +57,7 @@ These are target **counts** for building the set, not results.
 
 **Known gap:** AC 43-9C and AC 120-16E are cancelled by *another* document. NexusRAG only hides old versions of the *same* document, so `superseded` questions may fail in the baseline. Measure first, then decide. **Closed by CG (2026-12-25):** 3 of 4 failed in the baseline, none after the two guides were cancelled ([result](specs/cg-cancelled-guides.md#8-result-s5-2026-12-25)).
 
-**Known gap:** recall@5 and MRR compare pages, not sentences. A page is split over several passages, so a question can count as found although the passage with the answer wasn't. On 2026-12-25 that hid 2 of 16 questions (q011, q021).
+**Known gap:** recall@5 and MRR compare pages, not sentences. A page is split over several passages, so a question can count as found although the passage with the answer wasn't. On 2026-12-25 that hid 2 of 16 questions (q011, q021). **Closed by SR (2026-12-26):** both are now scored by sentence too.
 
 ## 3. Metrics (starting set)
 
@@ -66,6 +66,7 @@ The metric *functions* are core logic: the owner writes their spec when we build
 | Metric | Layer | Definition | How it's computed |
 |---|---|---|---|
 | **Recall@5 and MRR** | Retrieval | Is an evidence `(doc_id, page)` among the top-5 retrieved chunks, and how near the top ([spec](specs/ev-retrieval-metrics.md)); recall@5 was called Hit@5 in the first plan | Automatic |
+| **Recall@5 and MRR by sentence** | Retrieval | Is the golden `quote` itself inside one of the top-5 passages ([spec](specs/sr-sentence-recall.md), 2026-12-26). The main search score: it says whether the model saw the answer | Automatic |
 | **Citation correctness** | Generation | % of answers whose citations include an evidence page | Automatic |
 | **Refusal correctness** | Generation | Unanswerable: % correctly refused. Answerable: % wrongly refused. Both are reported. | Automatic (refusal is a structured field in the answer) |
 | **Superseded avoidance** | Generation | % of `superseded` answers that cite no cancelled document | Automatic |
