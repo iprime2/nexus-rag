@@ -199,3 +199,15 @@ async def test_qdrant_probe_fails_when_the_setup_job_has_not_run() -> None:
 async def test_qdrant_probe_fails_when_qdrant_is_not_ready() -> None:
     with pytest.raises(DependencyNotReadyError, match="readyz"):
         await qdrant_probe(qdrant_answering(["chunks"], 503), "http://q:6333", None, "chunks")()
+
+
+async def test_an_optional_dependency_is_reported_but_keeps_the_instance_ready() -> None:
+    async with make_client(
+        ReadinessCheck("postgres", ok), ReadinessCheck("redis", broken, required=False)
+    ) as client:
+        response = await client.get("/health/ready")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == "ready"
+    assert body["checks"]["redis"]["status"] == "error"

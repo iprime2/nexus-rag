@@ -1,1 +1,1 @@
-"""Worker processes (H2). Start one with ``python -m app.worker extract`` or ``embed``."""
+"""Worker processes (H2): ``python -m app.worker extract``, ``embed`` or ``sweep``."""

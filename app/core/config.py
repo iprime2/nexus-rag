@@ -163,6 +163,10 @@ class Settings(BaseSettings):
     job_retry_base_seconds: float = Field(default=30.0, gt=0)
     job_retry_cap_seconds: float = Field(default=1800.0, gt=0)
     job_outage_limit_seconds: float = Field(default=21_600.0, gt=0)
+    # The sweeper (H2 rule 14): how often it looks, and when a job counts as forgotten.
+    job_sweep_interval_seconds: float = Field(default=60.0, gt=0)
+    job_unsent_after_seconds: float = Field(default=30.0, gt=0)
+    job_unclaimed_after_seconds: float = Field(default=900.0, gt=0)
     # A tenant with this many unfinished jobs gets 429 for new files (H2 rule 6).
     max_unfinished_jobs_per_tenant: int = Field(default=5_000, ge=1)
     # Queues are named <prefix>.extract and <prefix>.embed. Tests use their own.

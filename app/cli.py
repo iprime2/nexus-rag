@@ -7,6 +7,8 @@
     uv run python -m app.cli ingest path/to/file.pdf --tenant acme
     uv run python -m app.cli cancel-document <document-id> --tenant acme
     uv run python -m app.cli restore-document <document-id> --tenant acme
+    uv run python -m app.cli dead-jobs [--tenant acme]
+    uv run python -m app.cli retry-job <job-id> [<job-id> ...]
     uv run python -m app.cli search "how often are rivets inspected?" --top-k 5
     uv run python -m app.cli check-golden-set [eval/golden_set.jsonl]
     uv run python -m app.cli evaluate --label baseline
@@ -55,6 +57,7 @@ from app.evaluation.scores import score
 from app.generation.service import AnswerError, AnswerService, AnswerSettings
 from app.ingestion.cancellation import CancellationError, cancel_document, restore_document
 from app.ingestion.chunking import TiktokenCounter
+from app.ingestion.dead_letter import RetryResult, dead_jobs, retry_job
 from app.ingestion.embedding import EmbeddingError, ProviderError
 from app.ingestion.embedding.factory import create_embedding_provider
 from app.ingestion.embedding.provider import EmbeddingProvider
@@ -67,6 +70,7 @@ from app.ingestion.ingest import (
     ingest_file,
     pipeline_version,
 )
+from app.ingestion.job_runner import Sessions
 from app.llm.chain import LLMClient
 from app.llm.factory import create_llm_client
 from app.llm.models import LLMError
@@ -75,6 +79,7 @@ from app.retrieval import SearchError, search
 from app.retrieval.chunks import PostgresChunkReader
 from app.storage.s3 import create_s3_client
 from app.vectorstore.qdrant import QdrantVectorStore, create_client
+from app.worker.celery_app import CeleryJobQueue, create_celery
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -112,6 +117,14 @@ def build_parser() -> argparse.ArgumentParser:
     for command in (cancel, restore):
         command.add_argument("document_id", type=uuid.UUID)
         command.add_argument("--tenant", required=True, help="tenant slug")
+
+    shelf = commands.add_parser("dead-jobs", help="list jobs that need a person, oldest first")
+    shelf.add_argument("--tenant", help="tenant slug (default: all tenants)")
+    shelf.add_argument("--limit", type=int, default=50)
+    again = commands.add_parser(
+        "retry-job", help="start dead jobs again, after the cause has been fixed"
+    )
+    again.add_argument("job_ids", type=uuid.UUID, nargs="+", metavar="job-id")
 
     find = commands.add_parser(
         "search", help="vector search as an API key's tenant (the key is asked for, not passed)"
@@ -481,6 +494,46 @@ async def run_cancellation(
     return 0
 
 
+async def run_dead_jobs(session: AsyncSession, slug: str | None, limit: int) -> int:
+    tenant_id = None
+    if slug is not None:
+        found = await get_tenant_by_slug(session, slug)
+        if found is None:
+            print(f"error: no tenant {slug!r}", file=sys.stderr)
+            return 1
+        tenant_id = found.id
+    jobs = await dead_jobs(session, tenant_id=tenant_id, limit=limit)
+    for job in jobs:
+        since = f"{job.since:%Y-%m-%d %H:%M} UTC" if job.since else "-"
+        print(f"{job.job_id}  {job.tenant_slug}  {job.filename}")
+        print(f"   {job.error_code}: {job.error_message} (since {since})")
+    if not jobs:
+        print("no dead jobs")
+    elif len(jobs) == limit:
+        print(f"only the first {limit} are shown; use --limit for more")
+    return 0
+
+
+async def run_retry_jobs(sessions: Sessions, settings: Settings, job_ids: list[uuid.UUID]) -> int:
+    queue = CeleryJobQueue(create_celery(settings), settings)
+    problems = {
+        RetryResult.NOT_FOUND: "no such job",
+        RetryResult.NOT_DEAD: "not in the dead letter, so there is nothing to retry",
+        RetryResult.ALREADY_REPAIRED: "its file was already repaired or replaced",
+    }
+    code = 0
+    for job_id in job_ids:
+        result = await retry_job(sessions, queue, job_id)
+        if result in problems:
+            print(f"error: {job_id}: {problems[result]}", file=sys.stderr)
+            code = 1
+        elif result is RetryResult.WAITING:
+            print(f"{job_id}: in line; Redis is down, so the sweeper sends it later")
+        else:
+            print(f"{job_id}: sent")
+    return code
+
+
 def print_ingest_summary(result: IngestResult, indexed: IndexResult) -> None:
     tokens = [chunk.token_count for chunk in result.chunks]
     print(f"document id: {result.document_id}")
@@ -594,6 +647,10 @@ async def run(args: argparse.Namespace, settings: Settings) -> int:
 
             elif args.command in ("cancel-document", "restore-document"):
                 return await run_cancellation(session, settings, args)
+            elif args.command == "dead-jobs":
+                return await run_dead_jobs(session, args.tenant, args.limit)
+            elif args.command == "retry-job":
+                return await run_retry_jobs(create_sessionmaker(engine), settings, args.job_ids)
             elif args.command == "search":
                 return await run_search(session, settings, args.question, args.top_k)
             elif args.command == "ask":

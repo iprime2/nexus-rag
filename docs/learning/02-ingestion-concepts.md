@@ -549,7 +549,7 @@ NestJS comparison: Celery + Redis is what BullMQ + Redis is in Node.
 ### Lesson 4: the evening check
 A **sweeper** walks through the notebook every minute. A job that waits too long: ring again. A lease that ran out: back in the line. Ringing twice is harmless, because only one worker can take the job. A lost message costs time, never the work. A job that fails three times goes to the **dead letter** shelf.
 
-### How the code works (S1 to S4)
+### How the code works (S1 to S5)
 | File | What it does |
 |---|---|
 | `failures.py` | Pure rules: which kind of failure is it, and what happens next |
@@ -558,7 +558,9 @@ A **sweeper** walks through the notebook every minute. A job that waits too long
 | `job_queue.py` | `put_in_line`: notes in Postgres that a job was sent, and sends the message |
 | `submission.py` | The upload's part: duplicate? room in the line? save the file, then document + version + job in one transaction |
 | `api/routes/jobs.py` | `GET /v1/jobs/{id}`, the ticket's status |
-| `app/worker/` | The worker program: `python -m app.worker extract` or `embed`. The only place that knows Celery |
+| `sweeper.py` | Once a minute: finds stuck jobs in Postgres and moves them on |
+| `dead_letter.py` | The shelf: `dead-jobs` lists it, `retry-job` gives a job three new tries |
+| `app/worker/` | The programs: `python -m app.worker extract`, `embed` or `sweep`. The only place that knows Celery |
 
 ```mermaid
 flowchart LR
@@ -586,6 +588,21 @@ flowchart LR
 
 **A slow Redis is worse than a dead one.** A dead Redis refuses at once. A hanging one keeps each upload waiting for 5 seconds, and each holds a database connection meanwhile. A process has ten, so ten uploads would block everybody, also people who only search. `JobSender` lets two uploads send at a time; the others leave their job to the sweeper after half a second.
 
+**One round of the sweeper.** It remembers nothing; it only asks Postgres. So it may crash, start late or run twice.
+
+| It looks for | It means | It does |
+|---|---|---|
+| A lease that ran out | The worker died | Counts one failed try; next try or dead letter |
+| Never sent, 30 seconds old | Redis was down, or the API died | Sends |
+| Sent 15 minutes ago, nobody took it | Redis lost the message | Sends again |
+| A retry whose time has come | Normal | Sends |
+
+**Look again under the lock.** The sweeper first makes a list, then repairs job by job. In between, a slow worker may renew its lease. So before it takes a job away, it locks the row and checks the lease again.
+
+**Three rules that keep it alive.** Redis is down: stop sending for this round, or 500 jobs would each wait for it. One job causes an error: log it and go on with the next. The whole round fails: log it and try again in a minute.
+
+**Who may be "not ready"?** `/health/ready` tells a load balancer whether to send users to this copy of the API. It used to say "no" when Redis was down. But then *every* copy says "no" at the same moment, although uploads and answers still work. So Redis is shown but doesn't count.
+
 **One event loop per worker process.** Celery runs plain functions in threads, our code is async, and an async database engine belongs to one event loop. So the worker keeps one loop in its own thread, and each Celery thread hands its job to that loop and waits.
 
 **A test gap found by planting mistakes.** With the attempt check removed, the first version of the "sleeping worker" test still passed: by the time the old worker woke up, the job had moved on, so the *status* alone refused it. The attempt number matters when both workers are at the **same step**. `test_11d_two_readers_at_the_same_step` covers that.
@@ -601,6 +618,7 @@ flowchart LR
 
 ### Interview questions
 - **"The upload is saved but your queue is down. What does the user get?"** `202`. The job is in Postgres, so the ticket is true; only the start is delayed.
+- **"What if the sweeper itself dies?"** Nothing is lost: the jobs are in Postgres and the next start finds them all. It logs one line per minute, so a missing line is the alarm.
 - **"Why answer 202 instead of doing the work in the request?"** The work is slow and can fail for reasons the user can't fix. Save the input, answer at once, and retry without the user.
 - **"Your queue loses its messages. What happens?"** Nothing is lost, only delayed: Postgres holds every job, and a sweeper sends the missing messages again.
 - **"Can a job run twice?"** A message can arrive twice, but only one worker can take the job, and an old worker's late write is refused by its attempt number.

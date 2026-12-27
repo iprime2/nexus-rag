@@ -15,6 +15,7 @@ the loop: a PDF is read in a child process, passages are cut in a thread.
 
 import asyncio
 import os
+import signal
 import socket
 import threading
 import uuid
@@ -32,6 +33,7 @@ from app.ingestion.extraction.isolated import ExtractionLimits, IsolatedExtracto
 from app.ingestion.job_queue import put_in_line
 from app.ingestion.job_runner import EMBED, EXTRACT, Sessions, Stage, StageResult
 from app.ingestion.stages import EmbedDeps, ExtractDeps, run_embed, run_extract
+from app.ingestion.sweeper import sweep_forever
 from app.storage.s3 import create_s3_client
 from app.vectorstore.qdrant import QdrantVectorStore, create_client
 from app.worker.celery_app import CeleryJobQueue, create_celery, queue_name, task_name
@@ -143,3 +145,23 @@ def _register_embed(
     @celery.task(name=task_name(EMBED))  # type: ignore[untyped-decorator]
     def embed_task(job_id: str) -> None:
         loop.run(run_embed(deps, uuid.UUID(job_id)))
+
+
+def run_sweeper(settings: Settings) -> int:
+    """No Celery worker: a plain loop that needs no Redis to run (ADR-0002, Amendment 1)."""
+
+    async def run() -> None:
+        stop = asyncio.Event()
+        for name in (signal.SIGTERM, signal.SIGINT):
+            asyncio.get_running_loop().add_signal_handler(name, stop.set)
+        engine = create_engine(settings)
+        try:
+            queue = CeleryJobQueue(create_celery(settings), settings)
+            log.info("sweeper.started", interval=settings.job_sweep_interval_seconds)
+            await sweep_forever(create_sessionmaker(engine), queue, settings, stop)
+            log.info("sweeper.stopped")
+        finally:
+            await engine.dispose()
+
+    asyncio.run(run())
+    return 0

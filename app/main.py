@@ -100,7 +100,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     app.state.readiness_checks = [
         ReadinessCheck("postgres", postgres_probe(app.state.engine, expected_head())),
-        ReadinessCheck("redis", redis_probe(app.state.redis)),
+        ReadinessCheck("redis", redis_probe(app.state.redis), required=False),
         ReadinessCheck(
             "qdrant",
             qdrant_probe(

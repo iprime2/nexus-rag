@@ -192,7 +192,7 @@ Evaluation will mainly run from a CLI (`python -m app.evaluation run …`). The 
 | Method | Path | Auth | Description |
 |---|---|---|---|
 | `GET` | `/health/live` | none | Process is up (no dependency checks, so an unhealthy DB doesn't cause restart storms) |
-| `GET` | `/health/ready` | none | Can serve: Postgres reachable, migrations current, Redis + Qdrant reachable. Returns per-dependency status. |
+| `GET` | `/health/ready` | none | Can serve: Postgres reachable, migrations current, Qdrant and object storage usable. Returns per-dependency status. Redis is reported but not required: without it uploads and answers still work, and the sweeper tells the workers later (owner decision, 2026-12-27). Alert on `checks.redis`. |
 | `GET` | `/metrics` | internal network only | Prometheus exposition |
 
 Workers expose liveness via a heartbeat file and Celery `inspect ping`, plus a `/metrics` endpoint on a side port.

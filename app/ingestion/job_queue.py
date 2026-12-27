@@ -44,48 +44,54 @@ class JobQueue(Protocol):
         ...
 
 
-async def put_in_line(sessions: Sessions, queue: JobQueue, job_id: uuid.UUID) -> bool:
-    """Send the message for the job's next stage. ``False``: nothing was sent.
+async def send_waiting_job(sessions: Sessions, queue: JobQueue, job_id: uuid.UUID) -> bool:
+    """Send the message for the job's next stage. ``False``: the job isn't waiting.
 
     Works for every waiting job: a new one, one between the two stages, a retry
-    whose time has come, and one whose message was lost.
+    whose time has come, and one whose message was lost. Raises
+    ``QueueUnavailableError`` if it can't be sent; nothing has changed then.
     """
-    try:
-        async with sessions.begin() as session:
-            row = (
-                await session.execute(
-                    select(
-                        IngestionJob.status,
-                        IngestionJob.checkpoint,
-                        (IngestionJob.next_retry_at <= func.now()).label("due"),
-                    )
-                    .where(IngestionJob.id == job_id)
-                    .with_for_update()
-                )
-            ).one_or_none()
-            if row is None:
-                return False
-            status = JobStatus(row.status)
-            if status in (JobStatus.PENDING, JobStatus.QUEUED):
-                stage = EXTRACT
-            elif status is JobStatus.CHUNKED:
-                stage = EMBED
-            elif status is JobStatus.RETRY_PENDING and row.due:
-                stage = EMBED if row.checkpoint == Checkpoint.EMBED.value else EXTRACT
-            else:
-                return False
-
-            if status is not stage.waiting:
-                await transition_job(session, job_id, expected=status, target=stage.waiting)
+    async with sessions.begin() as session:
+        row = (
             await session.execute(
-                update(IngestionJob).where(IngestionJob.id == job_id).values(queued_at=func.now())
+                select(
+                    IngestionJob.status,
+                    IngestionJob.checkpoint,
+                    (IngestionJob.next_retry_at <= func.now()).label("due"),
+                )
+                .where(IngestionJob.id == job_id)
+                .with_for_update()
             )
-            await queue.send(stage, job_id)
+        ).one_or_none()
+        if row is None:
+            return False
+        status = JobStatus(row.status)
+        if status in (JobStatus.PENDING, JobStatus.QUEUED):
+            stage = EXTRACT
+        elif status is JobStatus.CHUNKED:
+            stage = EMBED
+        elif status is JobStatus.RETRY_PENDING and row.due:
+            stage = EMBED if row.checkpoint == Checkpoint.EMBED.value else EXTRACT
+        else:
+            return False
+
+        if status is not stage.waiting:
+            await transition_job(session, job_id, expected=status, target=stage.waiting)
+        await session.execute(
+            update(IngestionJob).where(IngestionJob.id == job_id).values(queued_at=func.now())
+        )
+        await queue.send(stage, job_id)
+    log.info("job.sent", job_id=str(job_id), stage=stage.name)
+    return True
+
+
+async def put_in_line(sessions: Sessions, queue: JobQueue, job_id: uuid.UUID) -> bool:
+    """``send_waiting_job`` for callers that leave a failure to the sweeper."""
+    try:
+        return await send_waiting_job(sessions, queue, job_id)
     except QueueUnavailableError as error:
         log.warning("job.not_sent", job_id=str(job_id), error=str(error))
         return False
-    log.info("job.sent", job_id=str(job_id), stage=stage.name)
-    return True
 
 
 class JobSender:
