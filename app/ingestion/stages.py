@@ -43,6 +43,7 @@ from app.ingestion.job_runner import (
 )
 from app.ingestion.jobs import TransitionResult, transition_job
 from app.ingestion.state import JobStatus
+from app.storage.s3 import http_status, storage_error
 from app.vectorstore import VectorStore, VectorStoreUnavailableError
 
 if TYPE_CHECKING:
@@ -134,19 +135,11 @@ async def _extract(deps: ExtractDeps, claim: TransitionResult) -> StageResult:
 async def _download(deps: ExtractDeps, key: str, path: Path) -> None:
     try:
         await asyncio.to_thread(deps.s3.download_file, deps.settings.s3_bucket, key, str(path))
-    except ClientError as error:
-        status = error.response.get("ResponseMetadata", {}).get("HTTPStatusCode", 0)
-        if status == 404:
+    except (ClientError, BotoCoreError, Boto3Error) as error:
+        if http_status(error) == 404:
             raise StageError("STORED_FILE_MISSING", "The stored file is missing.") from error
-        if status in (400, 401, 403):
-            raise StageError("STORAGE_REJECTED", "The file storage refused access.") from error
-        raise _storage_down() from error
-    except (BotoCoreError, Boto3Error) as error:
-        raise _storage_down() from error
-
-
-def _storage_down() -> StageError:
-    return StageError("STORAGE_UNAVAILABLE", "The file storage is unavailable.")
+        problem = storage_error(error)
+        raise StageError(problem.code, problem.message) from error
 
 
 # ---------------------------------------------------------------- embed

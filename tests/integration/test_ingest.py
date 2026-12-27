@@ -22,7 +22,7 @@ from app.ingestion.chunk_store import chunk_id
 from app.ingestion.extraction import ExtractionError
 from app.ingestion.ingest import IngestResult, ingest_file
 from app.vectorstore.qdrant import create_client
-from tests.integration.factories import WordCounter, make_tenant
+from tests.integration.factories import WordCounter, make_job, make_tenant
 
 if TYPE_CHECKING:
     from mypy_boto3_s3 import S3Client
@@ -168,6 +168,13 @@ async def test_cli_ingest_prints_a_summary(
 
     assert await asyncio.to_thread(cli, "ingest", str(manual), "--tenant", "faa-co") == 0
     assert "already ingested" in capsys.readouterr().out
+
+    # H2 rule 16: a worker has the file now.
+    async with session_factory.begin() as session:
+        version = (await session.scalars(select(DocumentVersion))).one()
+        await make_job(session, version.tenant_id, version.id, status="QUEUED")
+    assert await asyncio.to_thread(cli, "ingest", str(manual), "--tenant", "faa-co") == 1
+    assert "JOB_UNFINISHED" in capsys.readouterr().err
 
     assert await asyncio.to_thread(cli, "ingest", str(manual), "--tenant", "nope") == 1
     assert await asyncio.to_thread(cli, "ingest", "missing.pdf", "--tenant", "faa-co") == 1

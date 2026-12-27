@@ -19,6 +19,7 @@ The lock is held while talking to Redis. That is short (the client gives up
 after a few seconds), and it blocks only this one job.
 """
 
+import asyncio
 import uuid
 from typing import Protocol
 
@@ -85,3 +86,33 @@ async def put_in_line(sessions: Sessions, queue: JobQueue, job_id: uuid.UUID) ->
         return False
     log.info("job.sent", job_id=str(job_id), stage=stage.name)
     return True
+
+
+class JobSender:
+    """``put_in_line`` for the API, which must keep answering when Redis hangs.
+
+    Sending holds a database connection until the Redis client gives up (5 s).
+    A process has ten, so a few uploads could take them all and block every
+    other request. So only ``at_once`` uploads send at the same time. One that
+    finds no free place within ``patience`` seconds leaves its job to the sweeper.
+    """
+
+    def __init__(
+        self, sessions: Sessions, queue: JobQueue, *, at_once: int = 2, patience: float = 0.5
+    ) -> None:
+        self._sessions = sessions
+        self._queue = queue
+        self._places = asyncio.Semaphore(at_once)
+        self._patience = patience
+
+    async def send(self, job_id: uuid.UUID) -> bool:
+        try:
+            async with asyncio.timeout(self._patience):
+                await self._places.acquire()
+        except TimeoutError:
+            log.warning("job.not_sent", job_id=str(job_id), error="too many are sending")
+            return False
+        try:
+            return await put_in_line(self._sessions, self._queue, job_id)
+        finally:
+            self._places.release()

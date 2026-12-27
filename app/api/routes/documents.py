@@ -1,4 +1,4 @@
-"""``POST /v1/documents`` and ``GET /v1/documents/{id}`` (H1, ADR-0015).
+"""``POST /v1/documents`` and ``GET /v1/documents/{id}`` (H1, H2 S4).
 
 Upload flow, cheapest check first:
 
@@ -6,11 +6,12 @@ Upload flow, cheapest check first:
    only: it can be missing or wrong, so the stream is counted too).
 2. Stream the multipart body: byte limit (413), real type (415), SHA-256,
    temp file. A deadline covers this phase only (slowloris → 408).
-3. ``ingest_upload``: duplicate → 200; otherwise parse in a killable child
-   process (unreadable → 422, nothing stored), chunk, store, register, commit.
-4. ``index_version`` (W4 S5): embed, write the vectors, make the version
-   ACTIVE → 201. On failure the version is FAILED (VD6) and the answer is 503
-   when uploading again later can work, 500 when it needs a fix.
+3. ``submit_upload``: duplicate → 200; line full → 429; otherwise store the file
+   (storage down → 503) and commit the document with a PENDING job.
+4. Tell the workers, and answer ``202`` with the job. Redis down changes nothing
+   for the user: the sweeper tells the workers later.
+
+Whether the file can be read is found out by a worker (H2-1): see ``GET /v1/jobs/{id}``.
 
 The tenant always comes from the API key (``CurrentTenant``), never from
 the request.
@@ -25,13 +26,12 @@ from starlette.requests import ClientDisconnect
 
 from app.api.dependencies.auth import CurrentTenant
 from app.api.dependencies.db import DbSession
-from app.api.dependencies.providers import embedding_provider, token_counter
 from app.api.errors import ApiError
 from app.api.schemas.documents import DocumentView, UploadResponse
+from app.api.schemas.jobs import JobView
 from app.core.config import Settings
-from app.ingestion.documents import get_document
-from app.ingestion.indexing import IndexingError, index_version
-from app.ingestion.ingest import ingest_upload
+from app.ingestion.documents import get_document, get_job
+from app.ingestion.submission import submit_upload
 from app.ingestion.upload import FORM_OVERHEAD_BYTES, UploadError, receive_upload
 
 router = APIRouter(prefix="/v1/documents", tags=["documents"])
@@ -55,7 +55,7 @@ def _media_type(value: str) -> str:
 
 @router.post(
     "",
-    status_code=status.HTTP_201_CREATED,
+    status_code=status.HTTP_202_ACCEPTED,
     response_model=UploadResponse,
     summary="Upload one PDF or plain-text file (multipart field 'file')",
 )
@@ -64,8 +64,6 @@ async def upload_document(
 ) -> UploadResponse:
     settings: Settings = request.app.state.settings
     _reject_declared_oversize(request.headers.get("content-length"), settings.max_upload_bytes)
-    counter = await token_counter(request, settings)
-    provider = embedding_provider(request, settings)
 
     deadline = asyncio.timeout(settings.upload_deadline_seconds)
     try:
@@ -78,7 +76,7 @@ async def upload_document(
                 tmp_dir=settings.upload_tmp_dir,
             ) as upload,
         ):
-            deadline.reschedule(None)  # body received: parsing has its own timeout
+            deadline.reschedule(None)  # body received: storage has its own timeouts
             claimed = _media_type(upload.claimed_type)
             log.info(
                 "upload.received",
@@ -89,16 +87,14 @@ async def upload_document(
                 # Logged, never blocking (decision U2).
                 type_mismatch=claimed not in ("", "application/octet-stream", upload.mime_type),
             )
-            result = await ingest_upload(
+            result = await submit_upload(
                 session,
                 request.app.state.s3,
                 settings,
                 tenant_id=tenant.tenant_id,
                 upload=upload,
-                extractor=request.app.state.extractor,
-                counter=counter,
             )
-            await session.commit()
+            await session.commit()  # from here on the ticket is valid
             detected_type = upload.mime_type
     except TimeoutError:
         if deadline.expired():
@@ -111,39 +107,22 @@ async def upload_document(
         log.info("upload.client_disconnected")
         raise ApiError(400, "UPLOAD_ABORTED", "The client closed the connection.") from None
 
-    if result.outcome == "created":
-        # After the commit above: no transaction is open while embedding (VD5).
-        try:
-            await index_version(
-                session,
-                request.app.state.vector_store,
-                provider,
-                settings,
-                tenant_id=tenant.tenant_id,
-                document_id=result.document_id,
-                version_id=result.version_id,
-                chunks=result.chunks,
-            )
-        except IndexingError as error:
-            if error.retryable:
-                raise ApiError(
-                    status.HTTP_503_SERVICE_UNAVAILABLE,
-                    error.code,
-                    f"{error.message} The file was not made searchable; upload it again later.",
-                ) from error
-            raise ApiError(
-                status.HTTP_500_INTERNAL_SERVER_ERROR, error.code, error.message
-            ) from error
+    if result.outcome == "accepted" and result.job_id is not None:
+        await request.app.state.job_sender.send(result.job_id)
 
     found = await get_document(session, tenant.tenant_id, result.document_id)
     if found is None:  # pragma: no cover - committed above, in this tenant
         raise _NOT_FOUND
+    job = await get_job(session, tenant.tenant_id, result.job_id) if result.job_id else None
+    if job is not None:
+        response.headers["Location"] = f"/v1/jobs/{result.job_id}"
     if result.outcome == "duplicate":
         response.status_code = status.HTTP_200_OK
     return UploadResponse(
         outcome=result.outcome,
         detected_type=detected_type,
         document=DocumentView.build(*found),
+        job=JobView.build(*job) if job else None,
     )
 
 

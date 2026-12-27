@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
+from httpx import ASGITransport, AsyncClient
 from pydantic import SecretStr
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -21,19 +22,16 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.core.config import Settings
 from app.core.redis import create_redis_client
 from app.db.models import DocumentChunk, DocumentVersion, IngestionJob
-from app.ingestion.job_queue import JobQueue, QueueUnavailableError, put_in_line
+from app.ingestion.job_queue import JobQueue, JobSender, QueueUnavailableError, put_in_line
 from app.ingestion.job_runner import EMBED, EXTRACT, Stage
 from app.ingestion.jobs import claim_job
 from app.ingestion.state import JobStatus
+from app.main import create_app
 from app.vectorstore.qdrant import create_client
 from app.worker.celery_app import CeleryJobQueue, create_celery
-from tests.integration.factories import (
-    make_document,
-    make_job,
-    make_job_chain,
-    make_tenant,
-    make_version,
-)
+from tests.integration.factories import make_job_chain
+from tests.integration.test_documents_api import close, headers, new_key, upload
+from tests.unit.extraction.pdf_builder import build_pdf
 
 if TYPE_CHECKING:
     from mypy_boto3_s3 import S3Client
@@ -162,6 +160,18 @@ async def test_a_message_faster_than_the_commit_is_not_wasted(session_factory: F
     assert (await load(session_factory, job_id)).status == "EXTRACTING"
 
 
+async def test_a_sender_gives_its_place_back(session_factory: Factory) -> None:
+    """Also after a failure. Otherwise the API would stop sending after two uploads."""
+    queue = RecordingQueue()
+    for broken in (True, False):
+        job_id = await new_job(session_factory, "PENDING")
+        sender = JobSender(session_factory, BrokenQueue() if broken else queue, at_once=1)
+        first = await sender.send(job_id)
+        second = await sender.send(job_id)  # the same sender, so the same single place
+        assert (first, second) == (not broken, not broken)
+    assert len(queue.sent) == 2
+
+
 # ---------------------------------------------------------------- real Redis
 
 
@@ -227,28 +237,23 @@ async def start(role: str, settings: Settings, log: Path) -> asyncio.subprocess.
         )
 
 
-async def test_1_two_real_workers_make_a_file_searchable(
+async def test_1_an_uploaded_pdf_becomes_searchable(
     session_factory: Factory,
     s3: "S3Client",
     queue_settings: Settings,
     vector_settings: Settings,
     tmp_path: Path,
 ) -> None:
+    """The real API, Redis, both workers and Qdrant. Only the vectors are fake."""
     settings = queue_settings.model_copy(
         update={
             "qdrant_collection_prefix": vector_settings.qdrant_collection_prefix,
             "embedding_provider": "fake",
         }
     )
-    text = "Drain the tank before repair. " * 30
-    async with session_factory.begin() as session:
-        tenant = await make_tenant(session)
-        document = await make_document(session, tenant.id)
-        version = await make_version(session, tenant.id, document.id, status="PROCESSING")
-        version.mime_type = "text/plain"
-        job = await make_job(session, tenant.id, version.id)
-        key, version_id, job_id = version.storage_key, version.id, job.id
-    await asyncio.to_thread(s3.put_object, Bucket=settings.s3_bucket, Key=key, Body=text.encode())
+    key = await new_key(session_factory)
+    text = "Drain the tank before repair and check the fuel lines for leaks. "
+    pdf = build_pdf(tmp_path / "tank.pdf", [[text], [text]]).read_bytes()
 
     logs = {role: tmp_path / f"{role}.log" for role in ("extract", "embed")}
     processes = {role: await start(role, settings, log) for role, log in logs.items()}
@@ -256,23 +261,31 @@ async def test_1_two_real_workers_make_a_file_searchable(
     def output() -> str:
         return "\n".join(f"--- {role}\n{log.read_text()}" for role, log in logs.items())
 
+    app = create_app(settings)
     try:
-        queue = CeleryJobQueue(create_celery(settings), settings)
-        assert await put_in_line(session_factory, queue, job_id)
-        deadline = time.monotonic() + 45
-        while (status := (await load(session_factory, job_id)).status) != "COMPLETED":
-            assert time.monotonic() < deadline, f"still {status}\n{output()}"
-            await asyncio.sleep(0.2)
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://t") as client:
+            accepted = await upload(client, key, pdf, "tank.pdf")
+            assert accepted.status_code == 202
+            deadline = time.monotonic() + 45
+            while True:
+                url = accepted.headers["location"]
+                job = (await client.get(url, headers=headers(key))).json()
+                if job["status"] == "COMPLETED":
+                    break
+                assert time.monotonic() < deadline, f"still {job}\n{output()}"
+                await asyncio.sleep(0.2)
         for process in processes.values():
             process.send_signal(signal.SIGTERM)  # what Docker sends to stop a container
         codes = [await asyncio.wait_for(p.wait(), 20) for p in processes.values()]
     finally:
+        await close(app)
         for process in processes.values():
             if process.returncode is None:
                 process.kill()
                 await process.wait()
     assert codes == [0, 0], output()
 
+    version_id = uuid.UUID(accepted.json()["document"]["version"]["id"])
     async with session_factory() as session:
         assert (await session.get_one(DocumentVersion, version_id)).status == "ACTIVE"
         chunks = await session.scalar(

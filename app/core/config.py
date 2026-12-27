@@ -147,8 +147,8 @@ class Settings(BaseSettings):
     max_upload_bytes: int = Field(default=50 * 1024 * 1024, ge=1)
     upload_deadline_seconds: float = Field(default=120.0, gt=0)
     upload_tmp_dir: Path | None = None  # None: the system temp directory
-    # Each upload is parsed in a child process that is killed at the timeout
-    # and capped in memory (decision U6). Worst case per API process:
+    # Each file is parsed in a child process that is killed at the timeout
+    # and capped in memory (decision U6). Worst case per extract worker:
     # max_concurrent_extractions x extraction_memory_mb.
     extraction_timeout_seconds: float = Field(default=60.0, gt=0)
     extraction_memory_mb: int = Field(default=1024, ge=256)
@@ -163,6 +163,8 @@ class Settings(BaseSettings):
     job_retry_base_seconds: float = Field(default=30.0, gt=0)
     job_retry_cap_seconds: float = Field(default=1800.0, gt=0)
     job_outage_limit_seconds: float = Field(default=21_600.0, gt=0)
+    # A tenant with this many unfinished jobs gets 429 for new files (H2 rule 6).
+    max_unfinished_jobs_per_tenant: int = Field(default=5_000, ge=1)
     # Queues are named <prefix>.extract and <prefix>.embed. Tests use their own.
     job_queue_prefix: str = Field(default="ingest", pattern=r"^[a-z][a-z0-9-]{0,40}$")
     # Files one embed worker handles at once. Mostly waiting for the provider; more
@@ -331,7 +333,7 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     def _production_embeds_for_real(self) -> Self:
         # VD7: fake vectors would make search silently useless, and a missing key
-        # would only show up at the first upload. Both stop production at startup.
+        # would only show up at the first question or job. Both stop production at startup.
         if self.environment is not Environment.PRODUCTION:
             return self
         if self.embedding_provider == "fake":

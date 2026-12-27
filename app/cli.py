@@ -61,6 +61,7 @@ from app.ingestion.embedding.provider import EmbeddingProvider
 from app.ingestion.extraction import MIME_TYPES_BY_SUFFIX, ExtractionError, extract_document
 from app.ingestion.indexing import IndexingError, IndexResult, index_version
 from app.ingestion.ingest import (
+    DocumentBusyError,
     DocumentCancelledError,
     IngestResult,
     ingest_file,
@@ -557,6 +558,13 @@ async def run(args: argparse.Namespace, settings: Settings) -> int:
                         "error: DOCUMENT_CANCELLED: this file belongs to a cancelled document. "
                         "To use it again, run: restore-document "
                         f"{error.document_id} --tenant {args.tenant}",
+                        file=sys.stderr,
+                    )
+                    return 1
+                except DocumentBusyError as error:
+                    print(
+                        "error: JOB_UNFINISHED: a worker still has this file "
+                        f"(job {error.job_id}, {error.status}). Nothing was changed.",
                         file=sys.stderr,
                     )
                     return 1

@@ -457,7 +457,7 @@ flowchart TD
 | `app/ingestion/upload.py` | `receive_upload`: an async context manager. Feeds `request.stream()` into `MultipartParser`; the callbacks count (`>` limit → 413), hash, sniff after 8 KiB and write the temp file. The temp file is always deleted on exit, success or error |
 | `app/ingestion/extraction/sniff.py` | `sniff_mime_type(head)`: `%PDF-` at offset 0, or no binary control bytes → text; otherwise `None` (415) |
 | `app/ingestion/extraction/isolated.py` | `IsolatedExtractor.extract`: a semaphore slot, then a child process (forkserver, parser preloaded) with `RLIMIT_AS`; the answer comes back over a one-way pipe. Timeout, crash or no answer → kill + `ExtractionError`. Also kills the child if the caller is cancelled |
-| `app/ingestion/ingest.py` | `ingest_upload`: duplicate check first (P1) → extract → chunk → S3 → register in `begin_nested()`. Catches only the `uq_document_versions_tenant_checksum_live` violation and re-reads the winner. Does not commit: the route does |
+| `app/ingestion/ingest.py` (**H2 replaced this** with `submission.py`, see "Hardening H2") | `ingest_upload`: duplicate check first (P1) → extract → chunk → S3 → register in `begin_nested()`. Catches only the `uq_document_versions_tenant_checksum_live` violation and re-reads the winner. Does not commit: the route does |
 | `app/ingestion/documents.py` | `get_document(session, tenant_id, id)`: the tenant is in the `WHERE` clause (L4) |
 | `app/api/routes/documents.py` | The two routes; `asyncio.timeout` around receiving only (`reschedule(None)` once the body is in); the token counter is built on first use |
 | `app/api/errors.py` | Problem-details (RFC 9457) responses: `type`, `title`, `status`, `detail`, `code`, `request_id`, media type `application/problem+json` |
@@ -549,13 +549,15 @@ NestJS comparison: Celery + Redis is what BullMQ + Redis is in Node.
 ### Lesson 4: the evening check
 A **sweeper** walks through the notebook every minute. A job that waits too long: ring again. A lease that ran out: back in the line. Ringing twice is harmless, because only one worker can take the job. A lost message costs time, never the work. A job that fails three times goes to the **dead letter** shelf.
 
-### How the code works (S1 to S3)
+### How the code works (S1 to S4)
 | File | What it does |
 |---|---|
 | `failures.py` | Pure rules: which kind of failure is it, and what happens next |
 | `job_runner.py` | Takes a job, keeps its lease alive next to the work, stops when the job is lost, records failures. Knows nothing about PDFs |
 | `stages.py` | The work itself: `run_extract` and `run_embed` |
 | `job_queue.py` | `put_in_line`: notes in Postgres that a job was sent, and sends the message |
+| `submission.py` | The upload's part: duplicate? room in the line? save the file, then document + version + job in one transaction |
+| `api/routes/jobs.py` | `GET /v1/jobs/{id}`, the ticket's status |
 | `app/worker/` | The worker program: `python -m app.worker extract` or `embed`. The only place that knows Celery |
 
 ```mermaid
@@ -572,6 +574,18 @@ flowchart LR
 | Redis is down | Everything is undone; the job still says "never sent", and the sweeper finds it |
 | We crash after sending | The worker finds an unchanged job and does nothing; the sweeper sends again |
 
+**What an upload does now, in order.** The order is the point: whatever breaks, the user never holds a ticket for a file we don't have.
+
+| Step | If it fails |
+|---|---|
+| 1. Same file already here? → `200` with the old ticket | |
+| 2. Fewer than 5,000 unfinished jobs? | `429`, nothing saved |
+| 3. Save the file in object storage | `503`, no ticket |
+| 4. Document + version + job, one transaction | Error, no ticket; an unused file stays in storage |
+| 5. Ring the bell (Redis) | Nothing: `202` anyway, the sweeper rings later |
+
+**A slow Redis is worse than a dead one.** A dead Redis refuses at once. A hanging one keeps each upload waiting for 5 seconds, and each holds a database connection meanwhile. A process has ten, so ten uploads would block everybody, also people who only search. `JobSender` lets two uploads send at a time; the others leave their job to the sweeper after half a second.
+
 **One event loop per worker process.** Celery runs plain functions in threads, our code is async, and an async database engine belongs to one event loop. So the worker keeps one loop in its own thread, and each Celery thread hands its job to that loop and waits.
 
 **A test gap found by planting mistakes.** With the attempt check removed, the first version of the "sleeping worker" test still passed: by the time the old worker woke up, the job had moved on, so the *status* alone refused it. The attempt number matters when both workers are at the **same step**. `test_11d_two_readers_at_the_same_step` covers that.
@@ -586,6 +600,7 @@ flowchart LR
 | 4 | Which jobs does the sweeper repair? | Partly: the waiting job ✅; the job with the expired lease was missed, answer given |
 
 ### Interview questions
+- **"The upload is saved but your queue is down. What does the user get?"** `202`. The job is in Postgres, so the ticket is true; only the start is delayed.
 - **"Why answer 202 instead of doing the work in the request?"** The work is slow and can fail for reasons the user can't fix. Save the input, answer at once, and retry without the user.
 - **"Your queue loses its messages. What happens?"** Nothing is lost, only delayed: Postgres holds every job, and a sweeper sends the missing messages again.
 - **"Can a job run twice?"** A message can arrive twice, but only one worker can take the job, and an old worker's late write is refused by its attempt number.

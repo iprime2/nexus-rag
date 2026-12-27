@@ -6,6 +6,7 @@ from typing import Literal
 
 from pydantic import BaseModel
 
+from app.api.schemas.jobs import JobView
 from app.db.models import Document, DocumentVersion
 
 
@@ -48,8 +49,10 @@ class DocumentView(BaseModel):
 
 
 class UploadResponse(BaseModel):
-    # "created" → 201; "duplicate" → 200 with the existing document (decision U3).
-    outcome: Literal["created", "duplicate"]
+    # "accepted" → 202; "duplicate" → 200 with the existing document (decision U3).
+    outcome: Literal["accepted", "duplicate"]
     # The type read from the file's bytes, which decides the parser (decision U2).
     detected_type: str
     document: DocumentView
+    # Poll GET /v1/jobs/{id}. None: the file was ingested by the command line.
+    job: JobView | None
