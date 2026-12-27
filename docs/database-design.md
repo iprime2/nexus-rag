@@ -318,11 +318,10 @@ Tables added beyond the suggested list: `api_keys`, `ingestion_batches`, `ingest
 Postgres connections are a real limit (default `max_connections = 100`):
 
 ```
-API:     replicas × uvicorn workers × pool_size (+ max_overflow)
-Workers: worker containers × celery concurrency × pool_size
+processes × (NEXUS_DB_POOL_SIZE + NEXUS_DB_MAX_OVERFLOW)
 ```
 
-Example: 4 worker containers × 8 prefork processes × pool size 5 = **160 connections**, which exceeds the default. The design uses **small per-process pools** (`pool_size=2`, `max_overflow=2`) in workers, and the connection budget is part of the scaling test plan. If more headroom is needed, add **PgBouncer** (transaction pooling) or RDS Proxy on AWS.
+A worker is one process: its threads share one pool, so more jobs at once don't add connections. With the default pool of 5 + 5, the Compose stack (API, extract worker, embed worker, sweeper) can open at most 4 × 10 = **40** connections; 7 were open after indexing 15 FAA guides (2026-12-27). Ten processes reach the limit of 100, so lower the pool before starting more. If that isn't enough, add **PgBouncer** (transaction pooling) or RDS Proxy on AWS.
 
 ## 7. Deferred / to evaluate
 

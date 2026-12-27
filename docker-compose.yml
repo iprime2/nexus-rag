@@ -16,8 +16,8 @@
 
 name: nexus-rag
 
-# Shared settings for every container built from our image (api, migrate,
-# and later the Celery workers). `<<: *app-service` merges this block in.
+# Shared settings for every container built from our image (api, migrate and the
+# workers). `<<: *app-service` merges this block in.
 x-app-service: &app-service
   build: .
   image: nexus-rag:local
@@ -39,6 +39,29 @@ x-app-service: &app-service
     NEXUS_S3_ENDPOINT_URL: http://object-store:8333
     NEXUS_S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-nexus-local}
     NEXUS_S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-nexus-local-only-secret}
+    # Your .env decides. Without one: fake vectors, so the stack starts without a key.
+    NEXUS_EMBEDDING_PROVIDER: ${NEXUS_EMBEDDING_PROVIDER:-fake}
+
+# Shared by the three background programs (H2). More workers: --scale worker-extract=3
+x-worker: &worker
+  <<: *app-service
+  restart: unless-stopped
+  # On "stop" a worker takes no new job and finishes the running ones. A job that needs
+  # longer is cut off and tried again, which costs it one of its three tries.
+  stop_grace_period: 120s
+  # The image's health check asks the API's port. A stuck worker is noticed by the
+  # sweeper instead: its lease runs out and another worker gets the job.
+  healthcheck:
+    disable: true
+  depends_on:
+    migrate:
+      condition: service_completed_successfully
+    storage-init:
+      condition: service_completed_successfully
+    vector-init:
+      condition: service_completed_successfully
+    redis:
+      condition: service_healthy
 
 services:
   postgres:
@@ -161,6 +184,22 @@ services:
         condition: service_healthy
       object-store:
         condition: service_healthy
+
+  # Reads files and cuts them into passages (CPU work).
+  worker-extract:
+    <<: *worker
+    command: ["python", "-m", "app.worker", "extract"]
+
+  # Gets the vectors and makes the document searchable (waits for the provider).
+  worker-embed:
+    <<: *worker
+    command: ["python", "-m", "app.worker", "embed"]
+
+  # Every minute: finds stuck jobs and moves them on. One is enough, two do no harm.
+  sweeper:
+    <<: *worker
+    command: ["python", "-m", "app.worker", "sweep"]
+    stop_grace_period: 15s
 
 volumes:
   postgres-data:

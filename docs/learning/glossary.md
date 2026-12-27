@@ -117,6 +117,7 @@ See `docs/PROJECT_STATUS.md` and [ADR-0014](../adr/0014-revised-v1-schedule.md) 
 | Checkpoint | — | The last saved step of a job. The next worker continues from there |
 | Sweeper / reconciler | — | A small program that regularly compares the job table with reality and repairs jobs that got stuck |
 | Dead letter | — | The shelf for jobs that failed too often. A person looks at them; they are never retried forever |
+| Graceful stop | SIGTERM, then SIGKILL | SIGTERM asks a program to finish its work and end; SIGKILL ends it at once. Docker sends the first, waits, then sends the second |
 | 202 Accepted | HTTP status 202 | "Received; processing later" — what the upload API returns before ingestion finishes |
 | S3 | Simple Storage Service | Amazon's object storage API; locally we run **SeaweedFS**, which speaks the same API |
 | SHA-256 | Secure Hash Algorithm, 256-bit | A fingerprint of a file's bytes; same file → same hash (used for dedupe and dataset pinning) |

@@ -142,9 +142,14 @@ docker compose ps
 | Service | Local address | Purpose |
 |---|---|---|
 | `api` | <http://localhost:8000> | NexusRAG API |
+| `worker-extract` | | Reads uploaded files and cuts them into passages |
+| `worker-embed` | | Gets the vectors and makes documents searchable |
+| `sweeper` | | Every minute: moves stuck jobs on |
 | `postgres` | `localhost:5432` (user/db `nexus`) | Metadata, jobs, chunks |
 | `redis` | `localhost:6379` | Celery broker (AOF, `noeviction`) |
 | `qdrant` | <http://localhost:6333/dashboard> | Vector store |
 | `object-store` | <http://localhost:8333> | S3-compatible storage (SeaweedFS) |
+
+Without a `.env` file, or with the one copied from `.env.example`, vectors are fake: everything runs, but search finds nothing useful. Set `NEXUS_EMBEDDING_PROVIDER=openai` and `NEXUS_OPENAI_API_KEY` in `.env` for real search. More workers: `docker compose up -d --scale worker-extract=3`.
 
 All ports bind to `127.0.0.1`. Credentials in `docker-compose.yml` are local-only defaults; override them from your shell (e.g. `POSTGRES_PASSWORD=… docker compose up -d`). Stop with `docker compose down` (keeps data) or `docker compose down -v` (deletes data).

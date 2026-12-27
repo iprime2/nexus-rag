@@ -195,7 +195,7 @@ Evaluation will mainly run from a CLI (`python -m app.evaluation run …`). The 
 | `GET` | `/health/ready` | none | Can serve: Postgres reachable, migrations current, Qdrant and object storage usable. Returns per-dependency status. Redis is reported but not required: without it uploads and answers still work, and the sweeper tells the workers later (owner decision, 2026-12-27). Alert on `checks.redis`. |
 | `GET` | `/metrics` | internal network only | Prometheus exposition |
 
-Workers expose liveness via a heartbeat file and Celery `inspect ping`, plus a `/metrics` endpoint on a side port.
+Workers have no health address. A worker that hangs or dies is noticed through its jobs: the lease runs out and the sweeper gives the job to another worker. The sweeper logs `sweeper.round` every minute; alert when that line is missing. Metrics for workers are planned (Phase 6).
 
 ## 8. Error format
 

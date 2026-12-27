@@ -136,6 +136,7 @@ _Baseline set 2026-11-25 (mentor review): 32 modules, 0 owner-written. Owner con
 | `ingestion/job_queue.py`, `worker/` | Sends a job number to a worker; the worker program with Celery | H2 (S3) | Claude | spec approved, including the *threads* worker type | not yet (review gate and defense open) |
 | `ingestion/submission.py`, `api/routes/jobs.py`, `JobSender` | The upload's ticket: save, register, one job; job status; limit of unfinished jobs | H2 (S4) | Claude | spec approved (rules 1–6 and 16 are Claude's text) | not yet (review gate and defense open) |
 | `ingestion/sweeper.py`, `ingestion/dead_letter.py`, CLI `dead-jobs` and `retry-job` | Repairs stuck jobs every minute; the dead-letter shelf for operators | H2 (S5) | Claude | spec approved (rules 14 and 15 are Claude's text); **decision** that Redis doesn't count for readiness (2026-12-27, as recommended) | not yet (review gate and defense open) |
+| `docker-compose.yml` (two workers, sweeper), `Dockerfile` (tokenizer file, fresh code), Qdrant writes in parts, `test_worker_crashes.py`, upload check on GitHub | Runs everything in containers and proves that crashes lose no file | H2 (S6) | Claude | spec approved (tests 9 and 13) | not yet (review gate and defense open) |
 
 ## Scripts and datasets
 

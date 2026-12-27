@@ -38,6 +38,11 @@ COPY app ./app
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked --no-dev --no-editable --reinstall-package nexus-rag
 
+# 3) The tokenizer's data file. tiktoken would download it at the first start, and an
+#    extract worker couldn't start while that server is unreachable.
+RUN TIKTOKEN_CACHE_DIR=/app/tiktoken \
+    /app/.venv/bin/python -c "import tiktoken; tiktoken.get_encoding('cl100k_base')"
+
 # ---------------------------------------------------------------- runtime
 FROM ${PYTHON_IMAGE} AS runtime
 
@@ -48,6 +53,7 @@ RUN groupadd --system --gid 10001 nexus \
 
 WORKDIR /app
 COPY --from=builder --chown=nexus:nexus /app/.venv /app/.venv
+COPY --from=builder --chown=nexus:nexus /app/tiktoken /app/tiktoken
 # Migrations ship in the same image, so the code and its schema always match.
 # Run them as a separate one-off step (`alembic upgrade head`), not at API startup.
 COPY --chown=nexus:nexus alembic.ini ./
@@ -56,6 +62,7 @@ COPY --chown=nexus:nexus migrations ./migrations
 ENV PATH="/app/.venv/bin:${PATH}" \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
+    TIKTOKEN_CACHE_DIR=/app/tiktoken \
     NEXUS_LOG_FORMAT=json
 
 USER nexus

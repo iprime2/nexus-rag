@@ -549,7 +549,7 @@ NestJS comparison: Celery + Redis is what BullMQ + Redis is in Node.
 ### Lesson 4: the evening check
 A **sweeper** walks through the notebook every minute. A job that waits too long: ring again. A lease that ran out: back in the line. Ringing twice is harmless, because only one worker can take the job. A lost message costs time, never the work. A job that fails three times goes to the **dead letter** shelf.
 
-### How the code works (S1 to S5)
+### How the code works (S1 to S6)
 | File | What it does |
 |---|---|
 | `failures.py` | Pure rules: which kind of failure is it, and what happens next |
@@ -605,6 +605,15 @@ flowchart LR
 
 **One event loop per worker process.** Celery runs plain functions in threads, our code is async, and an async database engine belongs to one event loop. So the worker keeps one loop in its own thread, and each Celery thread hands its job to that loop and waits.
 
+**Stopping politely.** Docker says "stop" (SIGTERM), waits, then pulls the plug (SIGKILL). The worker uses the wait (120 seconds) to finish its running job and takes no new one. So a new release costs no job a try. Without the wait, Docker pulls the plug after 10 seconds.
+
+**Two old problems that only the real containers showed.**
+
+| Problem | Why no test saw it | Fix |
+|---|---|---|
+| A document with more than about 1,000 passages could never be indexed: all vectors went to Qdrant in one request, and it refuses more than 32 MB | Our largest guide has 838 passages, just under the limit | Write 256 at a time. A half-written document is invisible, and the next try overwrites it |
+| `docker compose up --build` could run the **old** code after a change | GitHub starts with an empty cache each time | uv rebuilds our package on every build |
+
 **A test gap found by planting mistakes.** With the attempt check removed, the first version of the "sleeping worker" test still passed: by the time the old worker woke up, the job had moved on, so the *status* alone refused it. The attempt number matters when both workers are at the **same step**. `test_11d_two_readers_at_the_same_step` covers that.
 
 ### Check-question results (honest record)
@@ -618,6 +627,7 @@ flowchart LR
 
 ### Interview questions
 - **"The upload is saved but your queue is down. What does the user get?"** `202`. The job is in Postgres, so the ticket is true; only the start is delayed.
+- **"How do you deploy a new version while jobs are running?"** Send SIGTERM and wait. The worker finishes its job and takes no new one. A job that needs longer than the wait is cut off, and its lease brings it back.
 - **"What if the sweeper itself dies?"** Nothing is lost: the jobs are in Postgres and the next start finds them all. It logs one line per minute, so a missing line is the alarm.
 - **"Why answer 202 instead of doing the work in the request?"** The work is slow and can fail for reasons the user can't fix. Save the input, answer at once, and retry without the user.
 - **"Your queue loses its messages. What happens?"** Nothing is lost, only delayed: Postgres holds every job, and a sweeper sends the missing messages again.

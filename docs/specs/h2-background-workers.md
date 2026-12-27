@@ -117,7 +117,7 @@ The tests use the fake embedding provider, so the build costs no OpenAI calls.
 |---|---|
 | Lost files in tests 4, 9, 10 and 13 | 0 |
 | Double passages or vectors | 0 |
-| Answer to an upload of the largest FAA guide | independent of its page count; time measured and reported in S6 |
+| Answer to an upload of the largest FAA guide | independent of its page count. **Measured 2026-12-27** in Docker Compose on the 4-core development machine, one upload at a time: 21 MB guide 251 to 324 ms, guides of 0.5 to 1 MB 45 to 69 ms (first request 193 ms). Reading and indexing happen behind it, 20 to 42 s for that guide with fake vectors and 15 files in line |
 | Search quality on GitHub's check | unchanged |
 
 **Rollback:** the old version of the app runs on the new tables, because the two new columns have default values. Unfinished jobs must be completed or retried with the new version first.
