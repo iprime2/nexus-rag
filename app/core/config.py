@@ -12,6 +12,7 @@ Settings are added group by group, when the feature that needs them is built
 error messages; the real value comes only from ``.get_secret_value()``.
 """
 
+from datetime import timedelta
 from enum import StrEnum
 from functools import lru_cache
 from pathlib import Path
@@ -24,6 +25,7 @@ from sqlalchemy import URL
 from app.generation.models import AssemblySettings
 from app.ingestion.chunking.models import MIN_CHUNK_SIZE, ChunkingSettings
 from app.ingestion.embedding.models import PROVIDER_MAX_INPUTS, EmbeddingSettings
+from app.ingestion.failures import JobSettings, RetryPolicy
 from app.llm.models import ThinkingLevel
 from app.vectorstore.models import VectorStoreSettings
 
@@ -152,6 +154,16 @@ class Settings(BaseSettings):
     extraction_memory_mb: int = Field(default=1024, ge=256)
     max_concurrent_extractions: int = Field(default=2, ge=1, le=32)
 
+    # Background jobs (H2, docs/specs/h2-background-workers.md). A worker's lease
+    # outlasts several missed heartbeats; one stage may take the limit at most.
+    job_lease_seconds: float = Field(default=300.0, gt=0)
+    job_heartbeat_seconds: float = Field(default=60.0, gt=0)
+    job_stage_limit_seconds: float = Field(default=900.0, gt=0)
+    # Waits between tries (full jitter), and how long an outage may last.
+    job_retry_base_seconds: float = Field(default=30.0, gt=0)
+    job_retry_cap_seconds: float = Field(default=1800.0, gt=0)
+    job_outage_limit_seconds: float = Field(default=21_600.0, gt=0)
+
     # Embedding (W3, docs/specs/w3-embedding-batcher.md). Batches hold at most
     # this many chunks AND tokens (V2); temporary provider failures are retried
     # with full-jitter backoff (V3). Only our code retries: the SDK's own
@@ -182,6 +194,19 @@ class Settings(BaseSettings):
             host=self.postgres_host,
             port=self.postgres_port,
             database=self.postgres_db,
+        )
+
+    @property
+    def jobs(self) -> JobSettings:
+        return JobSettings(
+            lease_seconds=self.job_lease_seconds,
+            heartbeat_seconds=self.job_heartbeat_seconds,
+            stage_limit_seconds=self.job_stage_limit_seconds,
+            retry=RetryPolicy(
+                base=timedelta(seconds=self.job_retry_base_seconds),
+                cap=timedelta(seconds=self.job_retry_cap_seconds),
+                outage_limit=timedelta(seconds=self.job_outage_limit_seconds),
+            ),
         )
 
     @property
@@ -268,6 +293,14 @@ class Settings(BaseSettings):
         # Q14: a chunk larger than any batch would fit nowhere. Refuse to start.
         if self.embedding_batch_max_tokens < self.chunk_size:
             raise ValueError("NEXUS_EMBEDDING_BATCH_MAX_TOKENS must be at least NEXUS_CHUNK_SIZE")
+        return self
+
+    @model_validator(mode="after")
+    def _a_lease_survives_a_missed_heartbeat(self) -> Self:
+        if self.job_heartbeat_seconds * 2 > self.job_lease_seconds:
+            raise ValueError(
+                "NEXUS_JOB_HEARTBEAT_SECONDS must be at most half of NEXUS_JOB_LEASE_SECONDS"
+            )
         return self
 
     @model_validator(mode="after")

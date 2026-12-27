@@ -549,6 +549,21 @@ NestJS comparison: Celery + Redis is what BullMQ + Redis is in Node.
 ### Lesson 4: the evening check
 A **sweeper** walks through the notebook every minute. A job that waits too long: ring again. A lease that ran out: back in the line. Ringing twice is harmless, because only one worker can take the job. A lost message costs time, never the work. A job that fails three times goes to the **dead letter** shelf.
 
+### How the code works (S1 and S2)
+| File | What it does |
+|---|---|
+| `failures.py` | Pure rules: which kind of failure is it, and what happens next |
+| `job_runner.py` | Takes a job, keeps its lease alive next to the work, stops when the job is lost, records failures. Knows nothing about PDFs |
+| `stages.py` | The work itself: `run_extract` and `run_embed` |
+
+```mermaid
+flowchart LR
+    Q[QUEUED] -->|take| X[read the file] --> C[cut] -->|passages + CHUNKED, one transaction| K[CHUNKED]
+    K -->|take| E[get vectors] --> V[write to Qdrant] -->|searchable + COMPLETED, one transaction| D[COMPLETED]
+```
+
+**A test gap found by planting mistakes.** With the attempt check removed, the first version of the "sleeping worker" test still passed: by the time the old worker woke up, the job had moved on, so the *status* alone refused it. The attempt number matters when both workers are at the **same step**. `test_11d_two_readers_at_the_same_step` covers that.
+
 ### Check-question results (honest record)
 | Lesson | Question | Result |
 |---|---|---|

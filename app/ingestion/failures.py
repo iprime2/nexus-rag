@@ -39,6 +39,9 @@ _KINDS: dict[str, FailureKind] = {
     "EXTRACTION_FAILED": FailureKind.UNCLEAR,
     "EXTRACTION_TIMEOUT": FailureKind.UNCLEAR,
     "EMBEDDING_BAD_RESPONSE": FailureKind.UNCLEAR,
+    "STAGE_TIMEOUT": FailureKind.UNCLEAR,
+    "WORKER_LOST": FailureKind.UNCLEAR,
+    "UNEXPECTED_ERROR": FailureKind.UNCLEAR,
     "EMBEDDING_RATE_LIMITED": FailureKind.OUTAGE,
     "EMBEDDING_UNAVAILABLE": FailureKind.OUTAGE,
     # Topping up the account within six hours is enough: nobody has to retry by hand.
@@ -48,6 +51,8 @@ _KINDS: dict[str, FailureKind] = {
     "EMBEDDING_REJECTED": FailureKind.SETUP,
     "EMBEDDING_NOT_CONFIGURED": FailureKind.SETUP,
     "CHUNK_TOO_LARGE": FailureKind.SETUP,
+    "STORAGE_REJECTED": FailureKind.SETUP,
+    "STORED_FILE_MISSING": FailureKind.SETUP,
 }
 
 
@@ -61,6 +66,16 @@ class RetryPolicy:
     base: timedelta = timedelta(seconds=30)
     cap: timedelta = timedelta(minutes=30)
     outage_limit: timedelta = timedelta(hours=6)
+
+
+@dataclass(frozen=True, slots=True)
+class JobSettings:
+    """H2-3 and H2-4; built from ``Settings.jobs``."""
+
+    lease_seconds: float
+    heartbeat_seconds: float
+    stage_limit_seconds: float
+    retry: RetryPolicy
 
 
 @dataclass(frozen=True, slots=True)

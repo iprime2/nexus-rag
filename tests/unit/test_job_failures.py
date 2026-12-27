@@ -61,6 +61,11 @@ def after(
         ("EMBEDDING_REJECTED", K.SETUP),
         ("EMBEDDING_NOT_CONFIGURED", K.SETUP),
         ("CHUNK_TOO_LARGE", K.SETUP),
+        ("STORAGE_REJECTED", K.SETUP),
+        ("STORED_FILE_MISSING", K.SETUP),
+        ("STAGE_TIMEOUT", K.UNCLEAR),
+        ("WORKER_LOST", K.UNCLEAR),
+        ("UNEXPECTED_ERROR", K.UNCLEAR),
     ],
 )
 def test_each_code_has_its_kind(code: str, kind: FailureKind) -> None:
