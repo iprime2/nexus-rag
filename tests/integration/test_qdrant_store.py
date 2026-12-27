@@ -13,6 +13,7 @@ from qdrant_client import AsyncQdrantClient
 
 from app.core.config import Settings
 from app.core.tenancy import TenantContext
+from app.ingestion.embedding.fake import fake_vector
 from app.vectorstore import VectorPoint
 from app.vectorstore.qdrant import QdrantVectorStore, create_client, ensure_collection
 
@@ -101,3 +102,16 @@ async def test_retry_overwrites_and_delete_version_is_scoped(
     assert [h.id for h in await store.query(TENANT_B, axis(0, dims), limit=5)] == [
         other_tenant_same_version.id
     ]
+
+
+async def test_a_document_too_big_for_one_request_is_written(
+    store: QdrantVectorStore, client: AsyncQdrantClient, vector_settings: Settings
+) -> None:
+    """Qdrant refuses a request over 32 MB: about 1,000 passages with full-length vectors."""
+    vector = fake_vector("as long as a real one when written as JSON", 1536)
+    points = [
+        VectorPoint(uuid.uuid4(), vector, TENANT_A.tenant_id, uuid.uuid4(), VERSION, index)
+        for index in range(1_200)
+    ]
+    await store.upsert(points)
+    assert (await client.count(vector_settings.vector_store.alias)).count == len(points)
