@@ -163,6 +163,11 @@ class Settings(BaseSettings):
     job_retry_base_seconds: float = Field(default=30.0, gt=0)
     job_retry_cap_seconds: float = Field(default=1800.0, gt=0)
     job_outage_limit_seconds: float = Field(default=21_600.0, gt=0)
+    # Queues are named <prefix>.extract and <prefix>.embed. Tests use their own.
+    job_queue_prefix: str = Field(default="ingest", pattern=r"^[a-z][a-z0-9-]{0,40}$")
+    # Files one embed worker handles at once. Mostly waiting for the provider; more
+    # workers don't help once the provider's rate limit is reached.
+    max_concurrent_embeddings: int = Field(default=4, ge=1, le=64)
 
     # Embedding (W3, docs/specs/w3-embedding-batcher.md). Batches hold at most
     # this many chunks AND tokens (V2); temporary provider failures are retried

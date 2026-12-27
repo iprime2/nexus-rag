@@ -549,18 +549,30 @@ NestJS comparison: Celery + Redis is what BullMQ + Redis is in Node.
 ### Lesson 4: the evening check
 A **sweeper** walks through the notebook every minute. A job that waits too long: ring again. A lease that ran out: back in the line. Ringing twice is harmless, because only one worker can take the job. A lost message costs time, never the work. A job that fails three times goes to the **dead letter** shelf.
 
-### How the code works (S1 and S2)
+### How the code works (S1 to S3)
 | File | What it does |
 |---|---|
 | `failures.py` | Pure rules: which kind of failure is it, and what happens next |
 | `job_runner.py` | Takes a job, keeps its lease alive next to the work, stops when the job is lost, records failures. Knows nothing about PDFs |
 | `stages.py` | The work itself: `run_extract` and `run_embed` |
+| `job_queue.py` | `put_in_line`: notes in Postgres that a job was sent, and sends the message |
+| `app/worker/` | The worker program: `python -m app.worker extract` or `embed`. The only place that knows Celery |
 
 ```mermaid
 flowchart LR
     Q[QUEUED] -->|take| X[read the file] --> C[cut] -->|passages + CHUNKED, one transaction| K[CHUNKED]
     K -->|take| E[get vectors] --> V[write to Qdrant] -->|searchable + COMPLETED, one transaction| D[COMPLETED]
 ```
+
+**Notebook and bell can't be changed in one step**, because Postgres and Redis share no transaction. So `put_in_line` locks the job, writes "sent", sends the message, and then commits:
+
+| What goes wrong | What happens |
+|---|---|
+| The worker is faster than our commit | It waits for the lock, then takes the job |
+| Redis is down | Everything is undone; the job still says "never sent", and the sweeper finds it |
+| We crash after sending | The worker finds an unchanged job and does nothing; the sweeper sends again |
+
+**One event loop per worker process.** Celery runs plain functions in threads, our code is async, and an async database engine belongs to one event loop. So the worker keeps one loop in its own thread, and each Celery thread hands its job to that loop and waits.
 
 **A test gap found by planting mistakes.** With the attempt check removed, the first version of the "sleeping worker" test still passed: by the time the old worker woke up, the job had moved on, so the *status* alone refused it. The attempt number matters when both workers are at the **same step**. `test_11d_two_readers_at_the_same_step` covers that.
 

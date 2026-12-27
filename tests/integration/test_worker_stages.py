@@ -31,7 +31,7 @@ from app.ingestion.extraction import ExtractedDocument, ExtractionError, PageTex
 from app.ingestion.ingest import Extractor
 from app.ingestion.job_runner import EMBED, EXTRACT, Stage, StageResult, record_failure
 from app.ingestion.jobs import JobError, transition_job
-from app.ingestion.stages import WorkerDeps, run_embed, run_extract
+from app.ingestion.stages import EmbedDeps, ExtractDeps, run_embed, run_extract
 from app.ingestion.state import JobStatus
 from app.storage.s3 import create_s3_client
 from app.vectorstore import VectorPoint
@@ -77,6 +77,11 @@ class FakeExtractor:
         return ExtractedDocument(pages=[PageText(1, TEXT)])
 
 
+@dataclass(kw_only=True)
+class Worker(ExtractDeps, EmbedDeps):
+    """Can do both stages, so a test can pick either."""
+
+
 @dataclass
 class Bench:
     """One tenant with files in line, and the parts a worker needs."""
@@ -87,8 +92,8 @@ class Bench:
     store: InMemoryVectorStore = field(default_factory=InMemoryVectorStore)
     provider: FakeEmbeddingProvider = field(default_factory=lambda: FakeEmbeddingProvider(DIMS))
 
-    def worker(self, extractor: Extractor | None = None, **settings: object) -> WorkerDeps:
-        return WorkerDeps(
+    def worker(self, extractor: Extractor | None = None, **settings: object) -> Worker:
+        return Worker(
             sessions=self.factory,
             s3=self.s3,
             settings=self.settings.model_copy(update=settings),
@@ -179,10 +184,12 @@ def bench(session_factory: Factory, s3: "S3Client", settings: Settings) -> Bench
 
 async def test_a_file_goes_through_both_stages(bench: Bench) -> None:
     job_id = await bench.submit()
+    await bench.set(job_id, queued_at=func.now())
 
     assert await run_extract(bench.worker(), job_id) is R.DONE
     job = await bench.job(job_id)
     assert (job.status, job.lease_owner) == ("CHUNKED", None)
+    assert job.queued_at is None  # no message for the embed stage yet
     assert (await bench.version(job_id)).status == "PROCESSING"  # not searchable yet
     assert bench.store.points == {}
 
@@ -310,7 +317,7 @@ async def test_11d_two_readers_at_the_same_step(bench: Bench, failure: Exception
     """The status can't tell them apart here. Only the attempt number can."""
     job_id = await bench.submit()
 
-    def sleeper(*script: Exception) -> tuple[WorkerDeps, asyncio.Event, asyncio.Event]:
+    def sleeper(*script: Exception) -> tuple[Worker, asyncio.Event, asyncio.Event]:
         asleep, wake_up = asyncio.Event(), asyncio.Event()
 
         async def sleep() -> None:

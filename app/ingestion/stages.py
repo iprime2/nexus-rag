@@ -51,21 +51,31 @@ if TYPE_CHECKING:
 log = structlog.get_logger(__name__)
 
 
-@dataclass(slots=True)
+@dataclass(kw_only=True)
 class WorkerDeps:
     """What a worker process creates once and shares between its jobs."""
 
     sessions: Sessions
-    s3: "S3Client"
     settings: Settings
-    extractor: Extractor
-    counter: TokenCounter
-    store: VectorStore
-    provider: EmbeddingProvider
     worker_id: str
 
 
-async def run_extract(deps: WorkerDeps, job_id: uuid.UUID) -> StageResult:
+@dataclass(kw_only=True)
+class ExtractDeps(WorkerDeps):
+    s3: "S3Client"
+    extractor: Extractor
+    counter: TokenCounter
+
+
+@dataclass(kw_only=True)
+class EmbedDeps(WorkerDeps):
+    """The only worker that needs the embedding key."""
+
+    store: VectorStore
+    provider: EmbeddingProvider
+
+
+async def run_extract(deps: ExtractDeps, job_id: uuid.UUID) -> StageResult:
     return await run_stage(
         deps.sessions,
         job_id,
@@ -76,7 +86,7 @@ async def run_extract(deps: WorkerDeps, job_id: uuid.UUID) -> StageResult:
     )
 
 
-async def run_embed(deps: WorkerDeps, job_id: uuid.UUID) -> StageResult:
+async def run_embed(deps: EmbedDeps, job_id: uuid.UUID) -> StageResult:
     return await run_stage(
         deps.sessions,
         job_id,
@@ -90,7 +100,7 @@ async def run_embed(deps: WorkerDeps, job_id: uuid.UUID) -> StageResult:
 # ---------------------------------------------------------------- extract
 
 
-async def _extract(deps: WorkerDeps, claim: TransitionResult) -> StageResult:
+async def _extract(deps: ExtractDeps, claim: TransitionResult) -> StageResult:
     async with deps.sessions() as session:
         version = await _version_of(session, claim)
     # No connection is held while downloading, reading and cutting.
@@ -109,6 +119,10 @@ async def _extract(deps: WorkerDeps, claim: TransitionResult) -> StageResult:
     async with deps.sessions.begin() as session:
         await _move(session, deps, claim, JobStatus.CHUNKING, JobStatus.CHUNKED)
         await _forget_troubles(session, claim)
+        # The message for the embed stage isn't sent yet (put_in_line sets the time).
+        await session.execute(
+            update(IngestionJob).where(IngestionJob.id == claim.job_id).values(queued_at=None)
+        )
         version = await _version_of(session, claim)
         version.page_count = text.page_count
         version.pipeline_version = pipeline_version(deps.settings)
@@ -117,7 +131,7 @@ async def _extract(deps: WorkerDeps, claim: TransitionResult) -> StageResult:
     return StageResult.DONE
 
 
-async def _download(deps: WorkerDeps, key: str, path: Path) -> None:
+async def _download(deps: ExtractDeps, key: str, path: Path) -> None:
     try:
         await asyncio.to_thread(deps.s3.download_file, deps.settings.s3_bucket, key, str(path))
     except ClientError as error:
@@ -138,7 +152,7 @@ def _storage_down() -> StageError:
 # ---------------------------------------------------------------- embed
 
 
-async def _embed(deps: WorkerDeps, claim: TransitionResult) -> StageResult:
+async def _embed(deps: EmbedDeps, claim: TransitionResult) -> StageResult:
     async with deps.sessions() as session:
         version = await _version_of(session, claim)
         chunks = await load_chunks(session, claim.tenant_id, version.id)

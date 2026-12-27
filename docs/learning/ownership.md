@@ -133,6 +133,7 @@ _Baseline set 2026-11-25 (mentor review): 32 modules, 0 owner-written. Owner con
 | `evaluation/metrics.py` (`Quote`, `RetrievedText`, `letters_and_digits`), sentence scores in `scores.py` and `report.py` | Scores search by the sentence with the answer, next to the page scores | SR | Claude | **spec**: relaxed matching rule picked by the owner; S1 to S4 chosen, all as recommended; tests 1 to 3 answers given; review gate R13 ❌ then explained, R14 partly right, R15 answer given plus a good point of the owner's own; **defense** D13–D15 answers given (2026-12-26) | not yet |
 | `ingestion/failures.py`, migration `b7d2f0c4e816`, `retry_dead_letter` adjusted | Decides what happens after a failure: retry, dead letter or failed | H2 (S1) | Claude | **decisions** H2-1 to H2-4 chosen, all as recommended; approved the separate counter for failed tries, which changes the owner's own `retry_dead_letter` | not yet (review gate and defense open) |
 | `ingestion/job_runner.py`, `ingestion/stages.py` | Takes a job, renews the lease, runs one stage (read and cut; embed and index), saves result and progress together | H2 (S2) | Claude | **decisions** H2-1 to H2-4; spec approved | not yet (review gate and defense open) |
+| `ingestion/job_queue.py`, `worker/` | Sends a job number to a worker; the worker program with Celery | H2 (S3) | Claude | spec approved, including the *threads* worker type | not yet (review gate and defense open) |
 
 ## Scripts and datasets
 
