@@ -75,7 +75,7 @@ Cut line: [ADR-0013](adr/0013-portfolio-v1-cut-line.md); dates revised by [ADR-0
 | CG ✅ | Cancelled guides: `cancel-document` and `restore-document`; a cancelled document leaves the search ([spec](specs/cg-cancelled-guides.md)). Superseded answers without a cancelled source 1 of 4 → 4 of 4. Defended, merged in #47 | l3-5 (part 2) | done 2026-12-25 |
 | SR ✅ | Sentence recall: score search by the golden quote, not only by its page ([owner's spec](specs/sr-sentence-recall.md), S1 to S4 built in #48; review gate and defense done). 15 of 16 by page, 13 of 16 by sentence; the 3 misses are exactly the 3 weak answers | l3-5 (part 3) | Sat 2026-12-26 |
 | H2 🟡 | **Started 2026-12-27:** four lessons done, decisions H2-1 to H2-4 made, [spec](specs/h2-background-workers.md) waiting for approval. Celery: upload returns 202, workers run jobs through the existing state machine, a reconciler re-queues stuck jobs. Tests: worker killed mid-job (lease, fencing, no duplicate chunks), broker restart loses no job, poison document dead-lettered | l3-6 | Wed 2027-01-06 |
-| Local v1 | One-command Docker Compose run, README (local results, real eval numbers), C4 container diagram, test summary; handover doc with a short adoption plan and a 5-minute demo script, on the local version | l3-8, l3-9 | Fri 2027-01-08 |
+| Local v1 | One-command Docker Compose run, README (local results, real eval numbers), C4 container diagram, test summary; handover doc with a short adoption plan and a 5-minute demo script, on the local version | l3-7, l3-8 | Fri 2027-01-08 |
 | – | Buffer | – | Sat 2027-01-09 |
 | H3 | DOCX/HTML extractors, deep validation | – | only if a corpus needs it |
 
