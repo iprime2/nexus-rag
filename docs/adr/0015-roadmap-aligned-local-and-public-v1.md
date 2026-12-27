@@ -27,10 +27,10 @@ ADR-0014 ran NexusRAG as a second track at about 10 hours a week, with a public 
 | 4 | **W5** cited answers (owner's spec: prompt assembly + citation parser), CLI `ask` + `POST /v1/query`, Langfuse traces for embedding and generation, then SSE streaming with citations at the end of the stream. A fake LLM (latency, 429s, timeouts) for tests | Sat 2027-01-02 | l3-4 |
 | 5 | **EV**: 30 owner-verified questions in `eval/golden_set.jsonl` (empty today), metric functions (owner's spec: recall@k, MRR), a real baseline report, and a CI check running retrieval-only metrics on question embeddings cached as fixtures (no API cost per run) | Mon 2027-01-04 | l3-5 |
 | 6 | **H2** Celery: upload returns 202, workers run jobs through the existing state machine, a reconciler re-queues stuck jobs. Tests: worker killed mid-job (lease, fencing, no duplicate chunks), broker restart loses no job, poison document dead-lettered | Wed 2027-01-06 | l3-6 |
-| 7 | One-command Docker Compose run, README (local results, real eval numbers), C4 container diagram, test summary; handover doc with a short adoption plan and a 5-minute demo script, on the local version | Fri 2027-01-08 | l3-8, l3-9 |
+| 7 | One-command Docker Compose run, README (local results, real eval numbers), C4 container diagram, test summary; handover doc with a short adoption plan and a 5-minute demo script, on the local version | Fri 2027-01-08 | l3-7, l3-8 |
 | – | Buffer | Sat 2027-01-09 | – |
 
-Tracker items follow the FDE Journey tracker as renumbered on 2026-12-21 (W3 got its own item, l3-2; there is no l3-7). Only the IDs changed, not the order or dates above.
+Tracker items follow the FDE Journey tracker as renumbered on 2026-12-21 (W3 got its own item, l3-2; the retired public-deploy item was l3-7) and on 2026-12-27 (that gap was closed: l3-8 and l3-9 became l3-7 and l3-8). Only the IDs changed, not the order or dates above.
 
 Added on 2026-12-25 (owner's decision): l3-5 has three required parts: EV, **CG** (cancelled guides) and **SR** (recall by sentence). The baseline showed the need for both. No IDs or later dates change.
 
