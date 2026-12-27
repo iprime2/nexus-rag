@@ -521,3 +521,44 @@ All written first and passing (2026-12-20): unit `test_sniff.py`, `test_upload.p
 ### Exercises
 1. In a Python shell: `b"%PD".startswith(b"%PDF-")`. Then write the 3-line buffer loop that fixes it.
 2. Open two `psql` sessions. In session 1, `BEGIN;` and insert a version; in session 2, insert the same `(tenant_id, checksum)`. Watch session 2 wait, then `COMMIT` or `ROLLBACK` session 1 and predict what session 2 prints each time.
+
+## Hardening H2: background workers (started 2026-12-27)
+
+Scope: tracker l3-6, target 2027-01-06. Spec: [h2-background-workers.md](../specs/h2-background-workers.md). Four lessons in chat on 2026-12-27, told as the story of a laundry.
+
+### Lesson 1: the ticket
+| | |
+|---|---|
+| Naive way | The customer waits at the counter until the washing is done. Our upload does this today |
+| Why it breaks | Long waits, a line at the counter (two files at a time), and an OpenAI outage means uploading again |
+| Better way | Check the file, save it, hand out a ticket (`202 Accepted` + job number). Everything slow comes later, in a worker |
+
+A ticket is a promise, so the file must be **saved before** it is handed out.
+
+### Lesson 2: the notebook and the bell
+The **notebook** is the job table in Postgres, the **bell** is a message in Redis. Only ringing the bell leaves no record. So: write in the notebook first, then ring. After a crash between the two steps, the job is still in the notebook.
+
+**Queue, not cache.** The order "database first, then Redis" looks like caching, but a lost cache entry is read again, while a lost message means the work never happens until someone notices.
+
+NestJS comparison: Celery + Redis is what BullMQ + Redis is in Node.
+
+### Lesson 3: the washer who faints, or only sleeps
+- **Faints:** he wrote "mine until 10:07" (a **lease**) and keeps moving it forward while he works (a **heartbeat**). When it runs out, someone else may take the job and continues from the last saved step (the **checkpoint**).
+- **Sleeps and wakes up:** he doesn't know that he slept. Every attempt has a number, and the notebook accepts only the newest (a **fencing token**).
+
+### Lesson 4: the evening check
+A **sweeper** walks through the notebook every minute. A job that waits too long: ring again. A lease that ran out: back in the line. Ringing twice is harmless, because only one worker can take the job. A lost message costs time, never the work. A job that fails three times goes to the **dead letter** shelf.
+
+### Check-question results (honest record)
+| Lesson | Question | Result |
+|---|---|---|
+| 1 | What comes before the ticket: check, vectors, saving the file? | Check ✅; saving the file was missed, answer given |
+| 2 | Which order survives a crash? | ✅ database first, and named reconciling unprompted. Corrected: Redis is a queue here, not a cache |
+| 3 | From when may Sara take the job? | ✅ 10:07. Corrected: she assumes the worker is gone, not that the job is done |
+| 3 | Which write is accepted? | ✅ the one with the newest attempt number |
+| 4 | Which jobs does the sweeper repair? | Partly: the waiting job ✅; the job with the expired lease was missed, answer given |
+
+### Interview questions
+- **"Why answer 202 instead of doing the work in the request?"** The work is slow and can fail for reasons the user can't fix. Save the input, answer at once, and retry without the user.
+- **"Your queue loses its messages. What happens?"** Nothing is lost, only delayed: Postgres holds every job, and a sweeper sends the missing messages again.
+- **"Can a job run twice?"** A message can arrive twice, but only one worker can take the job, and an old worker's late write is refused by its attempt number.
