@@ -31,10 +31,12 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked --no-dev --no-install-project
 
 # 2) The application itself, installed as a regular (non-editable) package.
+#    --reinstall-package: uv keeps the built package in the cache mount and looks only at
+#    pyproject.toml to see if it is still fresh, so a code change would run the old code.
 COPY pyproject.toml uv.lock README.md ./
 COPY app ./app
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --locked --no-dev --no-editable
+    uv sync --locked --no-dev --no-editable --reinstall-package nexus-rag
 
 # ---------------------------------------------------------------- runtime
 FROM ${PYTHON_IMAGE} AS runtime
