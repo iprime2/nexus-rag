@@ -105,6 +105,8 @@ Row locks held for the duration of a task (seconds to minutes) would pin a datab
 
 ## 3. Celery delivery semantics
 
+> Changed for H2 by [ADR-0002, Amendment 1](adr/0002-celery-with-redis-broker.md): workers use the `threads` pool, so the time limits and the process recycling in this table don't apply (our own 15-minute limit and the reader's memory cap do), and the sweeper is its own program instead of Celery Beat.
+
 | Setting | Value | Why |
 |---|---|---|
 | `task_acks_late` | `True` | Ack only after the task finishes. A crash mid-task means redelivery. |
@@ -123,7 +125,7 @@ Row locks held for the duration of a task (seconds to minutes) would pin a datab
 With the Redis broker, delayed (ETA/countdown) tasks are reserved and held **in worker memory** until due. That means many delayed tasks consume worker memory, they are lost from the queue's point of view while held, and if the countdown exceeds the visibility timeout they get redelivered and run twice. Instead:
 
 1. On a transient error, the task computes `next_retry_at` and transitions the job to `RETRY_PENDING` (with `checkpoint` recording which stage to resume).
-2. The **sweeper** (Celery beat, every 30–60 s) enqueues jobs whose `next_retry_at <= now()`.
+2. The **sweeper** (every minute) enqueues jobs whose `next_retry_at <= now()`.
 
 Short waits (under ~10 s, for example an HTTP 429 with a small `Retry-After`) are handled **inline** inside the task with bounded retries. Only longer waits go back through `RETRY_PENDING`.
 
@@ -135,7 +137,7 @@ Short waits (under ~10 s, for example an HTTP 429 with a small `Retry-After`) ar
 |---|---|---|---|
 | **Permanent** | Unsupported or mismatched type, corrupt or encrypted file, `NO_TEXT_LAYER`, exceeds page limit, zero extractable text | → `FAILED` with `error_code` | — |
 | **Transient** | Timeouts, provider 5xx, connection reset, Qdrant 503, Postgres connection error | → `RETRY_PENDING`, exponential backoff | Yes |
-| **Throttled / dependency outage** | Provider 429, circuit breaker open (Qdrant or provider down) | → `RETRY_PENDING`, backoff honoring `Retry-After` | **No**, but bounded by a wall-clock deadline (e.g. 6 h from first attempt) |
+| **Throttled / dependency outage** | Provider 429, circuit breaker open (Qdrant or provider down) | → `RETRY_PENDING`, backoff honoring `Retry-After` | **No**, but bounded by a wall-clock deadline (6 h since the outage began, `outage_since`) |
 | **Crash / poison** | Worker OOM-killed, segfault in parser, lease expired | Sweeper → `RETRY_PENDING` | Yes, so a document that kills workers every time dead-letters after `max_attempts` instead of looping forever |
 
 The third row matters at batch scale. If Qdrant is down for 10 minutes during a 1,000-document batch, counting those failures against the per-job budget would dead-letter hundreds of healthy documents. Throttling and outages are the **system's** fault, not the document's.
@@ -150,7 +152,7 @@ The embedding provider and Qdrant each have a breaker whose state is kept in Red
 
 ### Sweeper (reconciliation loop)
 
-Runs every 30–60 s on the maintenance worker. Each rule is an idempotent SQL query:
+Runs every minute as its own small program (ADR-0002, Amendment 1). Each rule is an idempotent SQL query:
 
 | Condition | Meaning | Action |
 |---|---|---|

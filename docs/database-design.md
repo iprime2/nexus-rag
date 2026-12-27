@@ -147,7 +147,9 @@ erDiagram
         text status
         text checkpoint
         int attempt
+        int failed_tries
         int max_attempts
+        timestamptz outage_since
         timestamptz cancel_requested_at
         text lease_owner
         timestamptz lease_expires_at
@@ -263,7 +265,8 @@ Tables added beyond the suggested list: `api_keys`, `ingestion_batches`, `ingest
 - `lease_owner` / `lease_expires_at`: set when a worker claims the job and extended by heartbeat. Expired leases are recovered by the sweeper.
 - `checkpoint` (`extract | embed`): the stage a `RETRY_PENDING` job resumes from. Embedding retries don't redo extraction.
 - `cancel_requested_at`: cooperative cancellation for jobs in an active stage.
-- `first_attempt_at` is derived from `ingestion_job_events`. It bounds the wall-clock retry deadline for throttling and outage errors.
+- `failed_tries` counts the failures that use up a try; the job is dead-lettered when it reaches `max_attempts`. `attempt` can't do this, because a healthy job is claimed twice (extract, embed).
+- `outage_since`: when the current outage began. It bounds the retries during throttling and outages (6 h), which use up no try.
 - Indexes:
   - `(status, lease_expires_at)` and `(status, next_retry_at)`: sweeper scans;
   - `(tenant_id, batch_id, status)`: batch progress;

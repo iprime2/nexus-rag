@@ -1,7 +1,7 @@
 # Background workers spec (H2)
 
-- **Status:** Draft, waiting for the owner's approval
-- **Authorship:** the **owner chose** the four decisions in section 2 (2026-12-27, all as Claude recommended). Claude wrote the questions, the recommendations, the rules, the test wording and the text. Points marked **(new)** were added by Claude while writing and need the owner's eye.
+- **Status:** Approved by the owner (2026-12-27), including the four additions marked **(new)** or listed in sections 5 and 6
+- **Authorship:** the **owner chose** the four decisions in section 2 (2026-12-27, all as Claude recommended). Claude wrote the questions, the recommendations, the rules, the test wording and the text. Points marked **(new)** were added by Claude while writing.
 - **Lessons:** [02-ingestion-concepts.md](../learning/02-ingestion-concepts.md), section "Hardening H2"
 - **Design it follows:** [ingestion-workflow.md](../ingestion-workflow.md), ADR-0002 (Celery with Redis), ADR-0004 (Postgres is the truth), ADR-0010 (two worker stages)
 
@@ -48,7 +48,7 @@ After this change the API checks the file, saves it and answers `202` with a job
 | Outage | OpenAI, Qdrant or object storage down, too many requests, no credit | uses no try; `DEAD_LETTER` after 6 hours without progress |
 | Our setup is wrong | OpenAI refuses the key | `DEAD_LETTER` at once; an operator fixes it and retries |
 
-13. **Waiting between tries:** a random time between 0 and 30 s × 2ⁿ, at most 30 minutes. Random, so many failed jobs don't all come back in the same second.
+13. **Waiting between tries:** a random time between 0 and 30 s × 2ⁿ, at most 30 minutes (n = tries used before this one). In an outage no tries are used, so the limit is the time the outage has already lasted, between 30 s and 30 minutes. Random, so many failed jobs don't all come back in the same second.
 14. **The sweeper runs every minute** and repairs:
 
 | Finds | Does |
@@ -98,7 +98,7 @@ Times are shortened by settings or moved in the database, so no test waits for r
 | Worker type *threads* | *prefork* (the usual one) | See the trap above. Reading still happens in a separate process that can be killed. Celery's time limits don't work with threads, so rule 11 is our own timer |
 | The sweeper is a small program with a one-minute loop | Celery Beat, as in the design | Beat sends a message that a worker must be free to receive. A plain loop needs neither. Two sweepers at once do no harm, because taking a job is safe |
 
-The last two differ from `ingestion-workflow.md`. After approval, ADR-0002 gets an amendment and the workflow document is updated.
+The last two differ from the first design. [ADR-0002, Amendment 1](../adr/0002-celery-with-redis-broker.md) records them.
 
 ## 7. Build plan
 | Slice | What | Proof |

@@ -248,10 +248,12 @@ async def retry_dead_letter(
 
     No ``attempt`` fence: an operator isn't a worker, holds no lease and has no
     token. ``attempt`` itself is never reset (it is the fencing token and must
-    only go up); instead the budget is raised so the job gets ``extra_attempts``
-    more tries. Returns None if the job isn't in DEAD_LETTER.
+    only go up); instead the limit is raised above ``failed_tries``, so the job
+    gets ``extra_attempts`` more tries, and the six hours of an outage start
+    again. Returns None if the job isn't in DEAD_LETTER.
 
-    Designed by the project owner in the Phase 2.2 lesson.
+    Designed by the project owner in the Phase 2.2 lesson. H2 changed what the
+    limit is compared with: ``failed_tries`` instead of ``attempt``.
     """
     if extra_attempts < 1:
         raise ValueError("extra_attempts must be at least 1")
@@ -259,7 +261,8 @@ async def retry_dead_letter(
     # this updates nothing and the transition returns None.
     await session.execute(
         text("""
-            UPDATE ingestion_jobs SET max_attempts = attempt + :extra
+            UPDATE ingestion_jobs
+            SET max_attempts = failed_tries + :extra, outage_since = NULL
             WHERE id = :job_id AND status = :dead_letter
         """),
         {"job_id": job_id, "extra": extra_attempts, "dead_letter": JobStatus.DEAD_LETTER.value},

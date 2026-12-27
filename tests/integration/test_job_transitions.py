@@ -5,9 +5,11 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from sqlalchemy import select, update
+from sqlalchemy import select, text, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.core.config import Settings
 from app.db.models import IngestionJob, IngestionJobEvent
 from app.ingestion.jobs import (
     JobError,
@@ -17,6 +19,7 @@ from app.ingestion.jobs import (
     transition_job,
 )
 from app.ingestion.state import Checkpoint, InvalidTransitionError, JobStatus
+from tests.integration.conftest import run_alembic
 from tests.integration.factories import make_job_chain
 
 pytestmark = pytest.mark.integration
@@ -251,13 +254,21 @@ async def test_sweeper_style_multi_state_transition(session_factory: Factory) ->
     assert (job.status, job.checkpoint) == ("RETRY_PENDING", "extract")
 
 
-async def test_retry_dead_letter_requeues_without_resetting_the_token(
+async def test_retry_dead_letter_gives_three_new_tries_and_six_new_hours(
     session_factory: Factory,
 ) -> None:
+    """`attempt` is higher than the failed tries: a healthy file is claimed twice (H2)."""
     job_id = await new_job(session_factory, status="DEAD_LETTER")
     async with session_factory() as s:
         await s.execute(
-            update(IngestionJob).where(IngestionJob.id == job_id).values(attempt=3, max_attempts=3)
+            update(IngestionJob)
+            .where(IngestionJob.id == job_id)
+            .values(
+                attempt=4,
+                failed_tries=3,
+                max_attempts=3,
+                outage_since=datetime.now(UTC) - timedelta(hours=7),
+            )
         )
         await s.commit()
 
@@ -268,9 +279,45 @@ async def test_retry_dead_letter_requeues_without_resetting_the_token(
     assert result is not None and result.from_status is S.DEAD_LETTER
     job = await load(session_factory, job_id)
     assert job.status == "QUEUED"
-    assert job.attempt == 3  # the fencing token never goes down
-    assert job.max_attempts == 6  # three more tries instead
+    assert job.attempt == 4  # the fencing token never goes down
+    assert (job.failed_tries, job.max_attempts) == (3, 6)  # exactly three more tries
+    assert job.outage_since is None  # the six hours start again
     assert job.queued_at is not None
+
+
+async def test_new_jobs_start_with_no_failed_tries(session_factory: Factory) -> None:
+    job = await load(session_factory, await new_job(session_factory))
+    assert (job.failed_tries, job.max_attempts, job.outage_since) == (0, 3, None)
+
+
+async def test_failed_tries_can_never_be_negative(session_factory: Factory) -> None:
+    job_id = await new_job(session_factory)
+    async with session_factory() as s:
+        with pytest.raises(IntegrityError, match="ck_ingestion_jobs_failed_tries"):
+            await s.execute(
+                update(IngestionJob).where(IngestionJob.id == job_id).values(failed_tries=-1)
+            )
+
+
+async def test_old_jobs_survive_the_migration_down_and_up(
+    db_settings: Settings, session_factory: Factory
+) -> None:
+    """Rollback keeps the jobs; only the two new columns go and come back empty."""
+    job_id = await new_job(session_factory, status="QUEUED")
+    run_alembic(db_settings, "downgrade", "a1c4e7f20b95")
+    try:
+        async with session_factory() as s:
+            columns = await s.scalars(
+                text(
+                    "SELECT column_name FROM information_schema.columns "
+                    "WHERE table_name = 'ingestion_jobs'"
+                )
+            )
+            assert {"failed_tries", "outage_since"}.isdisjoint(columns)
+    finally:
+        run_alembic(db_settings, "upgrade", "head")
+    job = await load(session_factory, job_id)
+    assert (job.status, job.failed_tries, job.outage_since) == ("QUEUED", 0, None)
 
 
 async def test_retry_dead_letter_ignores_jobs_in_other_states(session_factory: Factory) -> None:
