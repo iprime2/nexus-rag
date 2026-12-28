@@ -625,6 +625,15 @@ flowchart LR
 | 3 | Which write is accepted? | ✅ the one with the newest attempt number |
 | 4 | Which jobs does the sweeper repair? | Partly: the waiting job ✅; the job with the expired lease was missed, answer given |
 
+### Review gate R16–R18 (PR #51, 2026-12-28)
+The owner asked for the full answers; all three were **given**, not answered.
+
+| # | Question | Answer (given) |
+|---|---|---|
+| R16 | In the embed stage: worker killed, OpenAI down five times within an hour, worker killed, OpenAI down once more, worker killed. How many tries are used? | 1, 1, 2, 2, 3 → `DEAD_LETTER`. An outage says nothing about the file, so it costs no try. A dead worker might be the file's fault, so it does |
+| R17 | "Sent" is saved in Postgres first, then the message is sent, and an error is only logged. Redis is down for a minute during an upload. When does the job start? | After about 15 minutes. The notebook says "sent" although nothing was, so only the "sent, but nobody came" rule fits. Our code sends inside the transaction: a failed send undoes the note, the job still says "never sent", and the sweeper sends it in the first round after Redis is back |
+| R18 | The embed worker is killed after writing 838 vectors, before the guide is marked searchable | a) Not visible: Postgres decides, and the version isn't `ACTIVE`. b) 838: same IDs, overwritten. c) The PDF isn't read again, because the passages were saved by the first stage. The vectors are paid for again |
+
 ### Interview questions
 - **"The upload is saved but your queue is down. What does the user get?"** `202`. The job is in Postgres, so the ticket is true; only the start is delayed.
 - **"How do you deploy a new version while jobs are running?"** Send SIGTERM and wait. The worker finishes its job and takes no new one. A job that needs longer than the wait is cut off, and its lease brings it back.
