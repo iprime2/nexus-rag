@@ -2,154 +2,183 @@
 
 [![CI](https://github.com/iprime2/nexus-rag/actions/workflows/ci.yml/badge.svg)](https://github.com/iprime2/nexus-rag/actions/workflows/ci.yml)
 
-**Distributed Enterprise Retrieval-Augmented Generation Platform**
+**Ask questions about your documents. Get answers that name the page they come from.**
 
-> **Scenario:** SkyBridge Regional (fictional) is an airline whose maintenance technicians and quality team need answers buried in hundreds of FAA Advisory Circulars, **cited to the page and only from current revisions**. NexusRAG is built and evaluated against that use case with real, public FAA documents. See [docs/customer-scenario.md](docs/customer-scenario.md).
+SkyBridge Regional, a fictional airline, has hundreds of FAA maintenance guides. A technician needs one sentence from them, and needs to know that the guide is still valid. A normal chatbot answers without a source, or from a cancelled guide. NexusRAG:
 
-NexusRAG is a multi-tenant document intelligence backend. It ingests batches of 500–1,000+ documents through horizontally scalable workers, indexes them for hybrid (semantic + keyword) retrieval, and answers questions with streamed, cited responses, restricted to documents the caller is authorized to see.
+- **cites the page** for its answers, and says so when the documents don't contain the answer;
+- **leaves out cancelled guides**, once a person has marked them as cancelled;
+- **keeps customers apart:** the program enforces it, not the AI model;
+- **doesn't forget an accepted file** when a worker crashes: another worker takes over. After three failed tries, the file is set aside for a person.
 
-The focus is the engineering a production RAG system needs and a demo skips:
+It is a backend with an HTTP API and a command line, built and measured with real, public FAA documents ([the scenario](docs/customer-scenario.md)).
 
-- **Reliable ingestion:** at-least-once delivery with idempotent processing, crash recovery, retries with backoff, dead-lettering, and global rate limiting of embedding providers.
-- **Hard tenant isolation:** enforced by credentials, database constraints, mandatory vector filters and post-retrieval verification. Never by the LLM.
-- **Measured quality and performance:** a reproducible evaluation set and benchmarks. No unmeasured claims.
+> **Status, December 2026:** it runs on one machine with one command. It isn't in the cloud yet, and there is no load test yet. See [Not built yet](#not-built-yet).
 
-> **Status:** foundation done; building the walking skeleton (W1 extraction done). See [docs/PROJECT_STATUS.md](docs/PROJECT_STATUS.md).
-
-## Architecture
+## How it works
 
 ```mermaid
-flowchart LR
-    C["Clients"] --> API["FastAPI<br/>auth · upload · query (SSE)"]
-    API --> OS[("S3 / SeaweedFS<br/>originals")]
-    API --> PG[("PostgreSQL<br/>metadata · jobs · chunks · FTS")]
-    API -. enqueue .-> R[["Redis<br/>Celery broker"]]
-    R -.-> WX["Extract workers<br/>parse · clean · chunk"]
-    WX --> PG
-    WX -. enqueue .-> R
-    R -.-> WE["Embed workers<br/>rate-limited batches"]
-    WE --> EMB["Embedding provider"]
-    WE --> QD[("Qdrant<br/>vectors")]
-    API --> QD
-    API --> LLM["LLM providers<br/>OpenAI · Anthropic · Bedrock"]
+flowchart TB
+    client(["Technician's program<br/>for example curl"])
+
+    subgraph nexus ["NexusRAG"]
+        api["API<br/>Python, FastAPI"]
+        worker_extract["Extract worker<br/>Python, Celery"]
+        worker_embed["Embed worker<br/>Python, Celery"]
+        sweeper["Sweeper<br/>Python"]
+        redis[["Redis<br/>line of waiting job numbers"]]
+        postgres[("PostgreSQL<br/>customers, documents,<br/>passages, jobs")]
+        object_store[("Object storage<br/>original files")]
+        qdrant[("Qdrant<br/>vectors")]
+    end
+
+    openai["OpenAI<br/>text to vectors"]
+    llm["Gemini<br/>writes the answer"]
+    langfuse["Langfuse, optional<br/>record of each answer"]
+
+    client -->|"uploads a file, asks a question"| api
+    api -->|"saves the file"| object_store
+    api -->|"saves document and job,<br/>reads passages"| postgres
+    api -->|"sends the job number"| redis
+    api -->|"turns the question<br/>into a vector"| openai
+    api -->|"finds similar passages"| qdrant
+    api -->|"sends question<br/>and passages"| llm
+    api -.->|"sends traces"| langfuse
+
+    redis -->|"job to read"| worker_extract
+    worker_extract -->|"reads the file"| object_store
+    worker_extract -->|"saves the passages"| postgres
+    worker_extract -->|"sends the next step"| redis
+
+    redis -->|"job to embed"| worker_embed
+    worker_embed -->|"reads passages,<br/>finishes the job"| postgres
+    worker_embed -->|"turns passages<br/>into vectors"| openai
+    worker_embed -->|"saves the vectors"| qdrant
+
+    sweeper -->|"looks for stuck jobs<br/>every minute"| postgres
+    sweeper -->|"sends them again"| redis
 ```
 
-| Layer | Technology |
-|---|---|
-| API | Python 3.12+, FastAPI, Pydantic, Uvicorn |
-| Background processing | Celery, Redis |
-| Data | PostgreSQL (SQLAlchemy 2, Alembic), Qdrant, S3 (SeaweedFS locally) |
-| AI | OpenAI, Anthropic, AWS Bedrock (behind provider interfaces); optional reranker |
-| Observability | v1: structured logs, Langfuse (LLM traces and eval scores). Prometheus `/metrics` in roadmap Phase 5; Grafana and alerts in roadmap Phase 7 ([ADR-0015](docs/adr/0015-roadmap-aligned-local-and-public-v1.md)) |
-| Infrastructure | Docker Compose (local), AWS ECS / ECR / S3 / Secrets Manager / CloudWatch, Terraform |
+The command line for administrators isn't drawn: it works on the same stores directly, without the API.
 
-The long-term vision diagram (including graph retrieval, agents and self-hosted models) is in [docs/diagrams/reference-architecture-vision.webp](docs/diagrams/reference-architecture-vision.webp). Those components are **deliberately deferred** until evaluation evidence justifies them; see [ADR-0009](docs/adr/0009-scope-relative-to-reference-diagram.md).
+**An upload** gets a job number as soon as the file is saved; the workers do the slow part. **A question** becomes a vector (a list of numbers that stands for its meaning). Qdrant finds the most similar passages of this customer, PostgreSQL drops everything that isn't valid any more, and the model answers from what is left. If nothing is similar enough, the model isn't asked.
 
-## Documentation
+The model can be exchanged: Gemini, OpenAI, Anthropic, DeepSeek, or a server that speaks OpenAI's protocol, with up to two backups.
 
-| Start here | |
-|---|---|
-| [System design](docs/system-design.md) | Entry point: key decisions, scalability, HA, security, failure scenarios |
-| [Requirements](docs/requirements.md) | Functional and non-functional requirements, assumptions, open questions |
-| [Architecture](docs/architecture.md) | Components, sync/async paths, deployment views, repository layout |
-| [Ingestion workflow](docs/ingestion-workflow.md) | State machine, idempotency, retries, backpressure |
-| [Retrieval workflow](docs/retrieval-workflow.md) | Hybrid search, RRF, reranking, citations, prompt-injection model |
-| [Database design](docs/database-design.md) | Schema, ER diagram, constraints, transactions |
-| [API specification](docs/api-specification.md) | REST + SSE contract |
-| [Testing strategy](docs/testing-strategy.md) | Test layers, failure and security test matrices |
-| [ADRs](docs/adr/) | Architecture decision records |
-| [Learning notes](docs/learning/) | Concepts and interview prep per phase |
+## Results
 
-## Roadmap
+Measured in December 2026 with five FAA guides and 20 questions, on one machine, one question at a time.
 
-0. System design ✅
-1. Project foundation (FastAPI, Postgres, Redis, Qdrant, Docker Compose, config, logging, tests) ← **current**
-2. Document ingestion (upload, validation, Celery workers, extraction, chunking)
-3. Embeddings and vector storage
-4. Retrieval and generation (hybrid search, reranking, citations, streaming)
-5. Reliability and multi-tenancy
-6. Evaluation and observability
-7. Performance and scalability benchmarks
-8. AWS deployment
-9. Portfolio readiness
-
-## Getting started
-
-Requirements: [uv](https://docs.astral.sh/uv/) (it installs the right Python version for you).
-
-```bash
-uv sync
-```
-
-```bash
-uv run pre-commit install
-```
-
-```bash
-cp .env.example .env
-```
-
-```bash
-uv run uvicorn app.main:create_app --factory --reload
-```
-
-Then open <http://localhost:8000/docs> (interactive API docs), <http://localhost:8000/health/live> (process is up) or <http://localhost:8000/health/ready> (all dependencies reachable; needs the Compose services).
-
-### Tenants and API keys
-
-```bash
-uv run python -m app.cli create-tenant --slug acme --name "Acme Corp"
-```
-
-```bash
-uv run python -m app.cli create-api-key --tenant acme --name local-dev
-```
-
-Call the API with `Authorization: ApiKey <key>`, e.g. `GET /v1/me`. In Compose, prefix the commands with `docker compose exec api` instead of `uv run`.
-
-### Database migrations
-
-```bash
-uv run alembic upgrade head
-```
-
-In Docker Compose, the one-off `migrate` service runs this automatically before the API starts.
-
-### Quality checks
-
-```bash
-uv run ruff check . && uv run ruff format --check . && uv run mypy && uv run pytest --cov
-```
-
-Integration tests need the backing services (`docker compose up -d postgres redis qdrant object-store`) and a `.env` copied from `.env.example`. They are opt-in:
-
-```bash
-uv run pytest -m integration
-```
-
-### Full stack with Docker Compose
-
-Requirements: Docker with Compose v2.24+.
-
-```bash
-docker compose up -d --build
-```
-
-```bash
-docker compose ps
-```
-
-| Service | Local address | Purpose |
+| Question | Result | Evidence |
 |---|---|---|
-| `api` | <http://localhost:8000> | NexusRAG API |
-| `worker-extract` | | Reads uploaded files and cuts them into passages |
-| `worker-embed` | | Gets the vectors and makes documents searchable |
-| `sweeper` | | Every minute: moves stuck jobs on |
-| `postgres` | `localhost:5432` (user/db `nexus`) | Metadata, jobs, chunks |
-| `redis` | `localhost:6379` | Celery broker (AOF, `noeviction`) |
-| `qdrant` | <http://localhost:6333/dashboard> | Vector store |
-| `object-store` | <http://localhost:8333> | S3-compatible storage (SeaweedFS) |
+| Is the answer right? | 13 correct, 1 partly, 2 wrong, of the 16 questions the guides can answer | [Grades](eval/reports/2026-12-25-cancelled-guides-out-grades.md) |
+| Does the search find the sentence with the answer? | 13 of 16, among the first five passages | [Report](eval/reports/2026-12-26-sentence-scores.md) |
+| Does the answer cite a page that holds the answer? | 14 of 14 given answers | [Report](eval/reports/2026-12-26-sentence-scores.md) |
+| Does it refuse when the documents don't know? | 4 of 4. It also refused 2 of the 16 it should have answered | [Report](eval/reports/2026-12-26-sentence-scores.md) |
+| Does it stay away from cancelled guides? | 4 of 4 answers about a replaced guide | [Report](eval/reports/2026-12-26-sentence-scores.md) |
+| How long does an answer take? | Half within 0.8 s, 95% within 1.4 s | [Report](eval/reports/2026-12-26-sentence-scores.md) |
+| Does a crash lose a file? | Not in our two tests: a worker killed in the middle of a job, and Redis losing 5 waiting jobs. All were finished | [Test](tests/integration/test_worker_crashes.py) |
+| Can customer B see customer A's documents? | Not in our tests of the search and of the answers | [Search test](tests/integration/test_qdrant_store.py), [answer test](tests/integration/test_query_api.py) |
 
-Without a `.env` file, or with the one copied from `.env.example`, vectors are fake: everything runs, but search finds nothing useful. Set `NEXUS_EMBEDDING_PROVIDER=openai` and `NEXUS_OPENAI_API_KEY` in `.env` for real search. More workers: `docker compose up -d --scale worker-extract=3`.
+**Read these numbers with care.** The set is small. An AI model wrote the questions and proposed the grades, and a person checked both, so real questions can be harder. The settings were chosen with the same 20 questions; ten more are kept aside for a final check that hasn't been run.
 
-All ports bind to `127.0.0.1`. Credentials in `docker-compose.yml` are local-only defaults; override them from your shell (e.g. `POSTGRES_PASSWORD=… docker compose up -d`). Stop with `docker compose down` (keeps data) or `docker compose down -v` (deletes data).
+## Try it
+
+You need [Docker](https://docs.docker.com/get-docker/) with Compose 2.24 or newer, `curl`, and two API keys: [OpenAI](https://platform.openai.com/api-keys) (paid) and [Gemini](https://aistudio.google.com/apikey). The text of your documents and questions is sent to both companies. The commands are for macOS and Linux; on Windows, use WSL.
+
+**1. Get the code and a settings file.**
+
+```bash
+git clone https://github.com/iprime2/nexus-rag.git && cd nexus-rag && cp .env.example .env
+```
+
+**2. Open `.env` and change these five lines.** Without them the program starts with stand-ins that find nothing; its answers then say `"degraded": ["fake_embeddings", "fake_llm"]`.
+
+```ini
+NEXUS_EMBEDDING_PROVIDER=openai
+NEXUS_OPENAI_API_KEY=<your OpenAI key>
+NEXUS_LLM_PROVIDER=gemini
+NEXUS_LLM_MODEL=gemini-3.5-flash-lite
+NEXUS_GEMINI_API_KEY=<your Gemini key>
+```
+
+**3. Start everything.** The first time takes a few minutes.
+
+```bash
+docker compose up -d --build --wait
+```
+
+**4. Create a customer and its API key.** The key is shown once.
+
+```bash
+docker compose exec api python -m app.cli create-tenant --slug skybridge --name "SkyBridge Regional"
+```
+
+```bash
+docker compose exec api python -m app.cli create-api-key --tenant skybridge --name try-it
+```
+
+Paste that key here. It stays in this terminal window.
+
+```bash
+read -rs KEY
+```
+
+**5. Upload a guide.** Download [AC 43-9D, Maintenance Records](https://www.faa.gov/documentLibrary/media/Advisory_Circular/AC_43-9D.pdf) in your browser and save it in this folder.
+
+```bash
+curl -H "Authorization: ApiKey $KEY" -F "file=@AC_43-9D.pdf;type=application/pdf" http://localhost:8000/v1/documents
+```
+
+The answer contains a job with an `id`. Ask for it until its `status` is `COMPLETED`, a few seconds for this guide.
+
+```bash
+curl -H "Authorization: ApiKey $KEY" http://localhost:8000/v1/jobs/<job id>
+```
+
+**6. Ask.**
+
+```bash
+curl -H "Authorization: ApiKey $KEY" -H "Content-Type: application/json" -d '{"question": "What must a maintenance record entry contain?"}' http://localhost:8000/v1/query
+```
+
+`citations` names the document and the pages. All addresses are described at <http://localhost:8000/docs>.
+
+**If it doesn't work:**
+
+| You see | Do this |
+|---|---|
+| A question answers "Set NEXUS_…" | That line is missing in `.env`. Add it and repeat step 3 |
+| A job never gets `COMPLETED` | `docker compose logs --tail 20 worker-embed` names the reason, often a missing OpenAI key. Correct `.env` and repeat step 3; the file continues by itself |
+| A job ends as `DEAD_LETTER`, for example because OpenAI refused the key | Correct `.env`, repeat step 3, then `docker compose exec api python -m app.cli retry-job <job id>` |
+| `"degraded": ["fake_embeddings", …]` | The program still runs with stand-ins. Check the five lines of step 2 and repeat step 3 |
+
+**Stop:** `docker compose down` keeps the data, `docker compose down -v` deletes it. If a port is taken, choose another one, for example `POSTGRES_PORT=5433 docker compose up -d`.
+
+## Not built yet
+
+| What | When |
+|---|---|
+| Metrics for monitoring | by 3 February 2027 |
+| Running on AWS over HTTPS | by 10 February 2027 |
+| Load test. Until then we make no promise about many users or many documents | March 2027 |
+| Search by exact words next to search by meaning, if measuring shows that it helps | March 2027 |
+| Deleting a document | March 2027 |
+| Permissions inside one company: today every key of a customer sees all of its documents | no date |
+| Tested backups | no date |
+| Scanned PDFs, Word and web pages: only PDF with text, and TXT, are accepted | no date |
+
+The plan and its reasons: [ADR-0015](docs/adr/0015-roadmap-aligned-local-and-public-v1.md).
+
+## Read more
+
+| | |
+|---|---|
+| [System design](docs/system-design.md) | Main decisions, failures, security |
+| [Decisions](docs/adr/) | One page per decision, with the alternatives |
+| [Background workers](docs/specs/h2-background-workers.md) | What happens when a worker, Redis or OpenAI fails |
+| [API](docs/api-specification.md) | Requests, answers, errors |
+| [Test summary](docs/test-summary.md) | What is tested, sorted by risk, and what isn't |
+| [How quality is measured](docs/evaluation-plan.md) | The questions, the scores and their limits |
+| [Development](docs/development.md) | Run it without Docker, tests, checks |
+| [Project status](docs/PROJECT_STATUS.md) | What was done when |

@@ -26,6 +26,7 @@ import structlog
 from celery import Celery, signals
 
 from app.core.config import Settings
+from app.core.logging import warn_about_fake_parts
 from app.db.session import create_engine, create_sessionmaker
 from app.ingestion.chunking import TiktokenCounter
 from app.ingestion.embedding.factory import create_embedding_provider
@@ -78,6 +79,7 @@ def run_worker(stage: Stage, settings: Settings) -> int:
             _register_extract(celery, settings, sessions, worker_id, loop)
         else:
             jobs_at_once = settings.max_concurrent_embeddings
+            warn_about_fake_parts([p for p in settings.fake_parts if p == "fake_embeddings"])
             _register_embed(celery, settings, sessions, worker_id, loop)
 
         signals.setup_logging.connect(_keep_our_logging, weak=False)

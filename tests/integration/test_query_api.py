@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 from httpx import ASGITransport, AsyncClient
+from pydantic import SecretStr
 
 from app.cli import main as cli_main
 from app.core.config import Settings
@@ -197,6 +198,36 @@ async def test_ask_cli_end_to_end(
     assert "model: fake/" in out
 
     assert await asyncio.to_thread(cli, "ask", text, key=keys["ask-b"]) == 0
-    assert "no model call" in capsys.readouterr().out  # B sees nothing of A's
+    captured = capsys.readouterr()
+    assert "no model call" in captured.out  # B sees nothing of A's
+    assert "degraded: fake_embeddings, fake_llm" in captured.err
 
     assert await asyncio.to_thread(cli, "ask", text, key="wrong") == 1
+
+
+@pytest.mark.parametrize("fake", [True, False])
+async def test_a_stranger_without_keys_is_told_why(
+    settings: Settings, session_factory: Factory, vector_settings: Settings, fake: bool
+) -> None:
+    """The real wiring from the settings to the answer. No document, so no model is called."""
+    own = settings.model_copy(
+        update={
+            "qdrant_collection_prefix": vector_settings.qdrant_collection_prefix,
+            "embedding_provider": "fake" if fake else "openai",
+            "llm_provider": "fake" if fake else "gemini",
+            "llm_model": None if fake else "gemini-3.5-flash-lite",
+            "openai_api_key": SecretStr("not-used"),
+            "gemini_api_key": SecretStr("not-used"),
+        }
+    )
+    app = create_app(own)
+    if not fake:
+        app.state.embedding_provider = SameVector(own.embedding_dimensions)
+    try:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://t") as client:
+            key = await new_key(session_factory)
+            answer = await client.post("/v1/query", **ask("How do I bleed the brakes?", key))
+    finally:
+        await close(app)
+    assert answer.json()["insufficient_evidence"] is True
+    assert answer.json()["degraded"] == (["fake_embeddings", "fake_llm"] if fake else [])

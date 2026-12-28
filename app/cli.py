@@ -274,6 +274,7 @@ async def _answer_service(
             embedding_model=settings.embedding_model,
             assembly=settings.assembly,
             max_output_tokens=settings.llm_max_output_tokens,
+            fake_parts=settings.fake_parts,
         ),
     )
 

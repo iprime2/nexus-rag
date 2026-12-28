@@ -2,6 +2,12 @@
 
 > Status: **Proposed (Phase 0)**. Open questions are listed at the end. Nothing here is final until the project owner approves it.
 
+> **Built or planned? (2026-12-28)** This page was written as a plan. It describes more than the program does today.
+>
+> **Built:** FR-1.3 to FR-1.6, FR-2.1, FR-2.6, FR-3.1, FR-3.2, FR-3.5, FR-3.6, FR-4.3, FR-5.1; and in part FR-1.1 (single files), FR-1.2 (PDF, TXT), FR-1.7 (jobs and documents), FR-1.10 (retry), FR-3.3 (OpenAI, Anthropic, Gemini, DeepSeek; no Bedrock), FR-4.2 (API keys), FR-5.2, FR-5.3 (logs), FR-5.4 (API).
+>
+> **Planned:** keyword and hybrid search (FR-2.2, FR-2.3), filters, reranking, `/v1/retrieve`, new versions and deletion, conversations, users and roles, permissions inside a company. The numbers in section 3 are targets. No load test has been run.
+
 ## 1. What we are building
 
 NexusRAG is a multi-tenant document intelligence backend. Tenants upload large batches of documents (500–1,000+ per batch). The platform processes them asynchronously on horizontally scalable workers, indexes them for hybrid (semantic + keyword) retrieval, and answers natural-language questions with streamed, cited answers grounded only in documents the caller is authorized to see.

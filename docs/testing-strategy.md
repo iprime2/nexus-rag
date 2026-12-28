@@ -2,6 +2,12 @@
 
 > Status: **Proposed (Phase 0)**. Rule: a test counts as passing only when it has actually been run, and its output is shown in the PR or progress notes.
 
+> **Built or planned? (2026-12-28)** This page was written as a plan. It describes more than the program does today.
+>
+> **Built:** unit and integration tests (the API and crash tests are among them), the check of the search, and one upload through the running program on GitHub. Which test covers which risk: [test summary](test-summary.md).
+>
+> **Planned:** the folders `tests/e2e` and `tests/load`, the load test (March 2027), and the rows of sections 2 and 3 that need something not built yet (F7 keyword-only answers, F10, S2, S5, tokens in S9). F6 and F8 have no test, and S7 and S8 only in part.
+
 ## 1. Test layers
 
 | Layer | Scope | Dependencies | Runs |

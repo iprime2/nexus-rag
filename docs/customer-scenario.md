@@ -19,7 +19,7 @@ NexusRAG is built for a realistic, but **fictional**, customer. The scenario kee
 
 ## What success looks like
 
-The targets below are **requirements, not results**. No number here has been measured yet; the evaluation set (PR E) and benchmarks will measure them, and the README will only report measured values.
+The targets below are **requirements, not results**. What has been measured so far is in the [README](../README.md#results).
 
 | Requirement | How we will measure it |
 |---|---|

@@ -289,6 +289,15 @@ class Settings(BaseSettings):
         return [(self.llm_provider, self.llm_model), *_parse_fallbacks(self.llm_fallbacks)]
 
     @property
+    def fake_parts(self) -> tuple[str, ...]:
+        """Stand-ins in use (local and CI only): answers made with them mean nothing."""
+        parts = {
+            "fake_embeddings": self.embedding_provider == "fake",
+            "fake_llm": self.llm_provider == "fake",  # a fallback can't be fake
+        }
+        return tuple(name for name, fake in parts.items() if fake)
+
+    @property
     def assembly(self) -> AssemblySettings:
         return AssemblySettings(
             context_token_budget=self.context_token_budget,

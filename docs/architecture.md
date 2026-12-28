@@ -2,6 +2,12 @@
 
 > Status: **Proposed (Phase 0)**. See [system-design.md](system-design.md) for the cross-cutting design (reliability, scaling, security) and [adr/](adr/) for individual decisions.
 
+> **Built or planned? (2026-12-28)** This page was written as a plan. It describes more than the program does today.
+>
+> **Built:** the API, the extract worker, the embed worker, the sweeper (called `worker-maint` here), PostgreSQL, Redis as the line for jobs, Qdrant, object storage, optional Langfuse. The picture of today's program is in the [README](../README.md#how-it-works).
+>
+> **Planned:** keyword search, reranker, Redis as a shared rate limiter, Prometheus and Grafana, OpenTelemetry, everything on AWS. The folders in section 7 were a proposal; the code differs.
+
 ## 1. Architectural style: a modular monolith with separate process roles
 
 NexusRAG is **one Python codebase and one container image** that runs in different **process roles**:

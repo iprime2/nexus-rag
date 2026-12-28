@@ -59,6 +59,7 @@ class World:
             FakeLLM(answer_events("Check it every 50 hours [S1]."), name="gemini"),
         )
         self.tracing = Tracing.off()
+        self.fake_parts: tuple[str, ...] = ()
 
     async def chunk(self, tenant: TenantContext, vector: list[float], content: str) -> ChunkRow:
         row = ChunkRow(
@@ -103,6 +104,7 @@ class World:
                 embedding_model="fake-embedding",
                 assembly=AssemblySettings(context_token_budget=6000, evidence_threshold=0.30),
                 max_output_tokens=500,
+                fake_parts=self.fake_parts,
             ),
         )
 
@@ -201,6 +203,19 @@ async def test_a_fallback_answer_is_marked_degraded() -> None:
 
     assert result.usage.provider == "anthropic"  # type: ignore[union-attr]
     assert result.degraded == ("llm_fallback",)
+
+
+async def test_an_answer_made_with_fake_parts_says_so() -> None:
+    world = World(FakeLLM(answer_events("Every 50 [S1]", stop="length")))
+    world.fake_parts = ("fake_embeddings", "fake_llm")
+    await world.chunk(TENANT_A, ENGINE_OIL, "Check the engine oil every 50 hours.")
+
+    answered = await world.service().answer(TENANT_A, QUESTION)
+    refused = await world.service().answer(TENANT_B, QUESTION)  # B has no documents
+
+    assert answered.degraded == ("fake_embeddings", "fake_llm", "answer_truncated")
+    assert refused.insufficient_evidence
+    assert refused.degraded == ("fake_embeddings", "fake_llm")
 
 
 async def test_a_truncated_answer_is_marked_degraded() -> None:

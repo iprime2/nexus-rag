@@ -158,3 +158,10 @@ async def test_a_client_that_leaves_cancels_the_model_call() -> None:
         finally:
             server.should_exit = True
             await serving
+
+
+async def test_the_last_event_names_the_fake_parts() -> None:
+    world = World()  # no documents: also "not enough information" must say it
+    world.fake_parts = ("fake_embeddings", "fake_llm")
+    data = dict(events(await ask(world)))
+    assert data["done"]["degraded"] == ["fake_embeddings", "fake_llm"]

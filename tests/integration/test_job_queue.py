@@ -284,6 +284,9 @@ async def test_1_an_uploaded_pdf_becomes_searchable(
                 process.kill()
                 await process.wait()
     assert codes == [0, 0], output()
+    # Only the embed worker makes vectors, so only its log says that they are fake.
+    warned = {role: "config.fake_parts" in log.read_text() for role, log in logs.items()}
+    assert warned == {"extract": False, "embed": True}
 
     version_id = uuid.UUID(accepted.json()["document"]["version"]["id"])
     async with session_factory() as session:

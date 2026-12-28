@@ -73,6 +73,7 @@ async def get_answer_service(request: Request, session: DbSession) -> AnswerServ
             embedding_model=settings.embedding_model,
             assembly=settings.assembly,
             max_output_tokens=settings.llm_max_output_tokens,
+            fake_parts=settings.fake_parts,
         ),
     )
 

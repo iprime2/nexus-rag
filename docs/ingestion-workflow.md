@@ -2,6 +2,12 @@
 
 > Status: **Proposed (Phase 0)**. This is the most failure-prone part of the system, so it gets the most detailed design.
 
+> **Built or planned? (2026-12-28)** This page was written as a plan. It describes more than the program does today.
+>
+> **Built:** upload, duplicate check, the two worker stages, retries and outages, leases, the sweeper, the shelf for failed jobs, a limit on waiting files per customer. PDF and TXT only. How it works today: [H2 spec](specs/h2-background-workers.md).
+>
+> **Planned:** DOCX and HTML, batches, uploading a new version of the same document, deleting a document, cancelling a job, the shared rate limiter for OpenAI, circuit breakers, metrics.
+
 ## 1. Pipeline stages and where they run
 
 | # | Stage | Runs in | Input → Output | Notes |
