@@ -20,7 +20,7 @@ Two sources of log records go through the same pipeline:
 
 import logging
 import sys
-from collections.abc import MutableMapping
+from collections.abc import MutableMapping, Sequence
 from typing import Any, TextIO
 
 import structlog
@@ -116,3 +116,13 @@ def configure_logging(settings: Settings, stream: TextIO | None = None) -> None:
     access_logger = logging.getLogger("uvicorn.access")
     access_logger.handlers = []
     access_logger.propagate = False
+
+
+def warn_about_fake_parts(parts: Sequence[str]) -> None:
+    """Once, at the start. The same names are in ``degraded`` of every answer."""
+    if parts:
+        structlog.get_logger(__name__).warning(
+            "config.fake_parts",
+            parts=list(parts),
+            meaning="Search and answers are not real. The README says which keys to set.",
+        )

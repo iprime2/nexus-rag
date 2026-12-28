@@ -164,6 +164,15 @@ A keep-alive comment (`: ping`) is sent after every 15 s of silence so proxies d
 - **Token text is the model's raw text.** A marker that isn't in `sources` can't be taken back once sent; ignore it when rendering. `citations` holds only checked ones. Render the text as text, never as HTML.
 - `degraded` is in `done`, not `meta`: a fallback model or a cut-off answer is known only at the end.
 
+**Values of `degraded`** (JSON and stream; empty for a normal answer):
+
+| Value | Meaning |
+|---|---|
+| `llm_fallback` | A backup model answered |
+| `answer_truncated` | The answer hit the length limit |
+| `fake_embeddings` | The program runs with fake vectors, so search finds nothing useful. Local and CI only |
+| `fake_llm` | The program runs with a scripted model. Local and CI only |
+
 **Why SSE and not WebSockets:** the flow is one-directional (server → client) and runs over plain HTTP, which works through ALBs and proxies, with no connection state on the server. **There is no automatic reconnect:** that belongs to the browser's `EventSource`, which only sends `GET`. This endpoint is a `POST`, so clients read the stream with `fetch`, and a dropped stream means asking again (a new answer, paid for again).
 
 ## 5. Conversations

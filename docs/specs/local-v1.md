@@ -1,6 +1,6 @@
 # Local v1 spec, part 1: documents a stranger can trust (l3-7)
 
-- **Status:** Draft, waiting for the owner's approval
+- **Status:** Approved by the owner (2026-12-28)
 - **Authorship:** the **owner chose** LV1 to LV4 (2026-12-28, all as Claude recommended). Claude wrote the lessons, the rules and this text. This is documentation work, so it isn't on the list of core logic whose spec the owner writes
 - **Lessons:** [07-local-v1-concepts.md](../learning/07-local-v1-concepts.md)
 

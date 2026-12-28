@@ -66,6 +66,7 @@ class AnswerSettings:
     embedding_model: str  # for the trace only
     assembly: AssemblySettings
     max_output_tokens: int
+    fake_parts: tuple[str, ...] = ()  # Settings.fake_parts
 
 
 @dataclass(frozen=True, slots=True)
@@ -85,7 +86,7 @@ class Answer:
     invalid_citations_removed: int
     uncited: bool
     usage: Usage | None  # None: the evidence gate stopped it, no model was called
-    degraded: tuple[str, ...]  # "llm_fallback", "answer_truncated"
+    degraded: tuple[str, ...]  # fake parts, "llm_fallback", "answer_truncated"
     timings_ms: dict[str, int]
 
 
@@ -242,8 +243,7 @@ class AnswerService:
             trace.end()
             yield answer
 
-    @staticmethod
-    def _gated(prepared: Prepared, gate: InsufficientEvidence) -> Answer:
+    def _gated(self, prepared: Prepared, gate: InsufficientEvidence) -> Answer:
         logger.info("answer.evidence_gate", reason=gate.reason, best_score=gate.best_score)
         loop = asyncio.get_running_loop()
         return Answer(
@@ -253,7 +253,7 @@ class AnswerService:
             invalid_citations_removed=0,
             uncited=False,
             usage=None,
-            degraded=(),
+            degraded=self.settings.fake_parts,
             timings_ms={
                 "retrieval": prepared.retrieval_ms,
                 "total": _ms(loop.time() - prepared.started),
@@ -341,7 +341,7 @@ class AnswerService:
         elif holding and held:
             yield held  # a very short answer that only looked like the signal
 
-        degraded: list[str] = []
+        degraded = list(self.settings.fake_parts)
         if completed.provider != self.llm.providers[0].name:
             degraded.append("llm_fallback")
         if completed.stop_reason in TRUNCATED_STOP_REASONS:

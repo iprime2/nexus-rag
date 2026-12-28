@@ -23,7 +23,7 @@ from app.api.errors import install_error_handlers
 from app.api.middleware.request_context import RequestContextMiddleware
 from app.api.routes import documents, health, jobs, me, query
 from app.core.config import Settings, get_settings
-from app.core.logging import configure_logging
+from app.core.logging import configure_logging, warn_about_fake_parts
 from app.core.readiness import (
     ReadinessCheck,
     postgres_probe,
@@ -65,6 +65,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     """
     settings = settings or get_settings()
     configure_logging(settings)
+    warn_about_fake_parts(settings.fake_parts)
 
     app = FastAPI(
         title="NexusRAG",

@@ -48,3 +48,15 @@ We draw level 2, because it answers "walk me through your system". Rules: one zo
 |---|---|---|
 | Q40 | What does the empty-database test prove, and what would you change? | Explained why permissions matter, with a good example (intern and CFO salary) that shows a missing feature. The question about the test itself wasn't answered; answer given |
 | Q41 | What do we say about 1,000 users at once? | ❌ "Our code is scalable". We have no load test, so the honest text is "not tested, planned for March 2027"; answer given |
+
+## How the code works
+**S1, the warning.** `Settings.fake_parts` is the one place that decides what is fake. Two readers use it:
+
+| Where | What happens |
+|---|---|
+| `AnswerService` | Puts the names into `degraded` of **every** answer, also "not enough information" |
+| Start of the API and the embed worker | One log line, `config.fake_parts` |
+
+**Why in the answer and not only in the log?** The person who asks the question sees the answer. The log is read by someone else, or by nobody.
+
+**What the planted mistakes showed.** The rule itself was tested, but three of six planted mistakes slipped through, all in the *wiring*: the command line, the API's start and the worker's start could each forget to use the rule. A correct function that nobody calls protects nobody.
