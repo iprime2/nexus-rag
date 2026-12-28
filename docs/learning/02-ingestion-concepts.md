@@ -634,6 +634,13 @@ The owner asked for the full answers; all three were **given**, not answered.
 | R17 | "Sent" is saved in Postgres first, then the message is sent, and an error is only logged. Redis is down for a minute during an upload. When does the job start? | After about 15 minutes. The notebook says "sent" although nothing was, so only the "sent, but nobody came" rule fits. Our code sends inside the transaction: a failed send undoes the note, the job still says "never sent", and the sweeper sends it in the first round after Redis is back |
 | R18 | The embed worker is killed after writing 838 vectors, before the guide is marked searchable | a) Not visible: Postgres decides, and the version isn't `ACTIVE`. b) 838: same IDs, overwritten. c) The PDF isn't read again, because the passages were saved by the first stage. The vectors are paid for again |
 
+### Defense D16–D18 (PR #51, 2026-12-28)
+| # | Question | Owner's answer | Full answer |
+|---|---|---|---|
+| D16 | Why Redis *and* Postgres for jobs? | ✅ Postgres keeps the data when Redis crashes, and the two are reconciled | Added: Redis is there for speed (it wakes a worker at once). The job is saved in the same transaction as its document, so there is never one without the other |
+| D17 | Code reading: which line ends `_work_while_owner` when the work finishes, the job is taken, the work hangs? Why a time limit next to a lease? | Only "a"; the rest was given | `return working.result()`; `raise LostJobError`; `raise StageError("STAGE_TIMEOUT")`. The heartbeat runs next to the work, so it would renew the lease of a hanging job forever and the sweeper would never see it |
+| D18 | How do you know that a crash loses no file, and what isn't proven? | "A crash may lose the file, but the design is robust". Evidence was given | From the `202` on, file and job are saved: shown by killing a real worker and Redis. A crash *before* the `202` loses the upload, and the user has no ticket. Not proven: many users at once, and losing Postgres or the object storage (no tested backups yet) |
+
 ### Interview questions
 - **"The upload is saved but your queue is down. What does the user get?"** `202`. The job is in Postgres, so the ticket is true; only the start is delayed.
 - **"How do you deploy a new version while jobs are running?"** Send SIGTERM and wait. The worker finishes its job and takes no new one. A job that needs longer than the wait is cut off, and its lease brings it back.
