@@ -93,3 +93,12 @@ We draw level 2, because it answers "walk me through your system". Rules: one zo
 **An accident that helped:** in the build container, the program couldn't reach OpenAI at first (a certificate for that container's proxy was missing). So the job really met an outage: it kept the file, waited, tried again, and finished alone after the repair.
 
 **Why "healthy" isn't "works":** a health check asks one program one question. The API was fine. The worker that nobody asked was not. The lesson for later: metrics for waiting jobs (Phase 5).
+
+## Review gate (2026-12-28)
+The owner asked for the full answers to all three, so none counts as answered by the owner.
+
+| # | Question | Answer given |
+|---|---|---|
+| R19 | Real OpenAI key, model still `fake`: what is in `degraded`, and who warns? | `["fake_llm"]`. Only the API warns: the embed worker makes vectors, and those are real |
+| R20 | Is the guard test green or red? a) undrawn one-off job, b) box `redis` deleted, c) an arrow turned around | a) green, one-off jobs are skipped on purpose; b) red; c) **green**: the test reads names, not arrows. All three were tried for real |
+| R21 | Forgotten key: a hint in the README (A), or should the API refuse to start (B)? | Recommended: A. Production already refuses; a number for the oldest waiting job (Phase 5) also catches other causes. A stays as it is |
