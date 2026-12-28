@@ -60,3 +60,17 @@ We draw level 2, because it answers "walk me through your system". Rules: one zo
 **Why in the answer and not only in the log?** The person who asks the question sees the answer. The log is read by someone else, or by nobody.
 
 **What the planted mistakes showed.** The rule itself was tested, but three of six planted mistakes slipped through, all in the *wiring*: the command line, the API's start and the worker's start could each forget to use the rule. A correct function that nobody calls protects nobody.
+
+**S2, the README and the picture.** Every sentence in the old README was sorted into *proven*, *planned* or *neither*.
+
+| Old claim | Box | Now |
+|---|---|---|
+| Hybrid search | planned | In "Not built yet", March 2027 |
+| "Horizontally scalable" | neither | Gone; the README says there is no load test |
+| Bedrock | neither | Gone |
+
+**My own first draft had the same illness.** It said "finishes every accepted file". The code sets a file aside after three failed tries. It now says that. The lesson: a claim becomes too strong while you write it, not only while it gets old.
+
+**The guard test** (`tests/unit/test_documents.py`) compares two lists: the programs in `docker-compose.yml` that keep running, and the boxes in the picture. They must be *equal*, so it finds a missing program and an invented one. It also follows every link to a file.
+
+**What it can't do:** it can't tell whether a sentence is true, or whether an arrow is right. A person has to read those.
