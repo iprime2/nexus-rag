@@ -73,4 +73,4 @@ We draw level 2, because it answers "walk me through your system". Rules: one zo
 
 **The guard test** (`tests/unit/test_documents.py`) compares two lists: the programs in `docker-compose.yml` that keep running, and the boxes in the picture. They must be *equal*, so it finds a missing program and an invented one. It also follows every link to a file.
 
-**What it can't do:** it can't tell whether a sentence is true, or whether an arrow is right. A person has to read those.
+**What it can't do:** it can't tell whether a sentence is true, or whether an arrow is right. A person has to read those. It happened at once: the first picture let the command line talk to the API, the test was green, and only comparing each arrow with the code showed that the command line goes to the stores directly.

@@ -19,7 +19,7 @@ It is a backend with an HTTP API and a command line, built and measured with rea
 
 ```mermaid
 flowchart TB
-    client(["Technician's program<br/>or command line"])
+    client(["Technician's program<br/>for example curl"])
 
     subgraph nexus ["NexusRAG"]
         api["API<br/>Python, FastAPI"]
@@ -58,6 +58,8 @@ flowchart TB
     sweeper -->|"looks for stuck jobs<br/>every minute"| postgres
     sweeper -->|"sends them again"| redis
 ```
+
+The command line for administrators isn't drawn: it works on the same stores directly, without the API.
 
 **An upload** gets a job number as soon as the file is saved; the workers do the slow part. **A question** becomes a vector (a list of numbers that stands for its meaning). Qdrant finds the most similar passages of this customer, PostgreSQL drops everything that isn't valid any more, and the model answers from what is left. If nothing is similar enough, the model isn't asked.
 
