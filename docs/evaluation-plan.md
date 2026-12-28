@@ -1,5 +1,11 @@
 # Evaluation plan
 
+> **Built or planned? (2026-12-28)** Most of this page exists.
+>
+> **Built:** 30 checked questions, all automatic scores in section 3, grading by hand, the reports, and a check of the search for every pull request.
+>
+> **Planned:** the final check with the 10 questions kept aside, an AI model as judge (RAGAS), scores in Langfuse.
+
 **Goal:** every quality claim about NexusRAG comes from a measured run against a fixed, human-verified question set. No guessed numbers (`CLAUDE.md` hard rules; ADR-0013 puts the baseline **before** H1–H4 so later changes can be compared against it).
 
 Owner decisions (2026-11-25): Claude drafts candidate questions and the owner verifies every one (E1; the owner-written third was dropped on 2026-12-24, see Process); a format checker now (E2); the starting metrics below (E3).

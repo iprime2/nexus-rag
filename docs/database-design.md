@@ -2,6 +2,12 @@
 
 > Status: **Proposed (Phase 0). Not final.** Section 2 explains the important decisions. Approve or challenge them before Phase 1 creates migrations.
 
+> **Built or planned? (2026-12-28)** This page was written as a plan. It describes more than the program does today.
+>
+> **Built:** the tables `tenants`, `api_keys`, `ingestion_batches`, `documents`, `document_versions`, `ingestion_jobs`, `ingestion_job_events`, `document_chunks`.
+>
+> **Planned:** `users`, `tenant_memberships`, `conversations`, `messages`, `evaluation_runs`, `evaluation_results`, and the full-text index for keyword search. The files in `migrations/versions` are the truth.
+
 ## 1. What lives where
 
 | Data | Store | Reason |

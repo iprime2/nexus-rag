@@ -35,10 +35,38 @@ def test_the_picture_shows_exactly_the_running_programs() -> None:
     assert drawn() == programs | OUTSIDE
 
 
-@pytest.mark.parametrize("page", ["README.md", "docs/development.md"])
+@pytest.mark.parametrize("page", ["README.md", "docs/development.md", "docs/test-summary.md"])
 def test_links_to_files_work(page: str) -> None:
     text = (ROOT / page).read_text()
     links = [link.split("#")[0] for link in re.findall(r"\]\(([^)\s]+)\)", text)]
     files = [link for link in links if link and not link.startswith(("http", "mailto"))]
     assert files, "found no links: is the pattern wrong?"
     assert [f for f in files if not ((ROOT / page).parent / f).exists()] == []
+
+
+def test_every_test_named_in_the_summary_exists() -> None:
+    named = set(re.findall(r"`(test_\w+)`", (ROOT / "docs/test-summary.md").read_text()))
+    code = "\n".join(path.read_text() for path in (ROOT / "tests").rglob("test_*.py"))
+    assert len(named) > 20, "found almost no names: is the pattern wrong?"
+    assert named - set(re.findall(r"def (test_\w+)\(", code)) == set()
+
+
+# Written before the code. Each tells its reader, at the top, what exists today.
+DESIGNS = [
+    "api-specification",
+    "architecture",
+    "database-design",
+    "evaluation-plan",
+    "ingestion-workflow",
+    "requirements",
+    "retrieval-workflow",
+    "system-design",
+    "testing-strategy",
+]
+
+
+@pytest.mark.parametrize("page", DESIGNS)
+def test_older_designs_say_what_is_built(page: str) -> None:
+    top = (ROOT / "docs" / f"{page}.md").read_text()[:2500]
+    assert "> **Built or planned?" in top
+    assert "> **Built:**" in top and "> **Planned:**" in top

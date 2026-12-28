@@ -2,6 +2,12 @@
 
 > Status: **Proposed (Phase 0)**. Numeric defaults (K values, budgets, thresholds) are starting points, to be tuned with the evaluation set in Phase 6.
 
+> **Built or planned? (2026-12-28)** This page was written as a plan. It describes more than the program does today.
+>
+> **Built:** steps 1, 2, 4a (without a cache), 4b, 6, 8, 9, 10 and 11. Instead of step 12, traces go to Langfuse if it is switched on. If Qdrant or OpenAI is down, the answer is an error (`503`).
+>
+> **Planned:** conversation history (3), keyword search (4c), fusion (5), reranking (7), saving messages (12), and the keyword-only answers of section 4.
+
 ## 1. Pipeline
 
 ```mermaid

@@ -2,6 +2,12 @@
 
 > Status: **Proposed (Phase 0)**. This is the contract that FastAPI/Pydantic schemas will implement. The generated OpenAPI document becomes the source of truth once code exists.
 
+> **Built or planned? (2026-12-28)** This page was written as a plan. It describes more than the program does today.
+>
+> **Built:** `GET /v1/me`, `POST /v1/documents`, `GET /v1/documents/{id}`, `GET /v1/jobs/{id}`, `POST /v1/query` (JSON and stream), `/health/live`, `/health/ready`. Login is by API key only.
+>
+> **Planned:** everything else on this page: users with passwords and roles, batches, listing, download and deletion of documents, `/v1/retrieve`, conversations, evaluation over HTTP, `/metrics`. Retrying a job and creating keys are commands, not addresses. The running program lists its real addresses at `/docs`.
+
 ## 1. Conventions
 
 | Topic | Convention |

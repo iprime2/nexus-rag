@@ -74,3 +74,11 @@ We draw level 2, because it answers "walk me through your system". Rules: one zo
 **The guard test** (`tests/unit/test_documents.py`) compares two lists: the programs in `docker-compose.yml` that keep running, and the boxes in the picture. They must be *equal*, so it finds a missing program and an invented one. It also follows every link to a file.
 
 **What it can't do:** it can't tell whether a sentence is true, or whether an arrow is right. A person has to read those. It happened at once: the first picture let the command line talk to the API, the test was green, and only comparing each arrow with the code showed that the command line goes to the stores directly.
+
+**S3, the test summary.** `docs/test-summary.md` is sorted by *risk*, not by folder. A folder list answers "what did you write?". A risk list answers "what can go wrong, and how do you know it doesn't?", which is what a customer asks.
+
+**The "not checked" column** is the honest part. It says, for example, that load, a failing PostgreSQL and a document that gives orders to the model are not tested.
+
+**A test's name is not its content.** `test_10_an_embed_worker_killed_before_searchable` sounds like a real kill. Its body only cancels a task inside the test. The page now says "simulated".
+
+**Notes on nine older designs.** Each starts with "Built" and "Planned". The designs stay as they were: they show how the thinking went. The guard test checks that the notes are there and that every test named in the summary exists. It can't check that a "Built" list is right.

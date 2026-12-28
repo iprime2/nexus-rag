@@ -3,6 +3,12 @@
 > **Status: Accepted by the project owner on 2026-11-20 (Phase 0 complete).**
 > This is the entry point. It summarizes the design and the cross-cutting concerns, and links to the detailed documents.
 
+> **Built or planned? (2026-12-28)** This page was written as a plan. It describes more than the program does today.
+>
+> **Built:** decisions 1 to 5, 7, 8 and 10; API keys; logs; optional Langfuse.
+>
+> **Planned:** hybrid search (6), users with roles, limits on requests per minute, metrics and alerts, everything on AWS. Sections 5, 6 and 9 are expectations: nothing about scaling has been measured. What tests prove today: [test summary](test-summary.md).
+
 | Document | Contents |
 |---|---|
 | [requirements.md](requirements.md) | Functional and non-functional requirements, assumptions, open questions, scope vs the reference diagram |

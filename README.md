@@ -169,6 +169,7 @@ The plan and its reasons: [ADR-0015](docs/adr/0015-roadmap-aligned-local-and-pub
 | [Decisions](docs/adr/) | One page per decision, with the alternatives |
 | [Background workers](docs/specs/h2-background-workers.md) | What happens when a worker, Redis or OpenAI fails |
 | [API](docs/api-specification.md) | Requests, answers, errors |
+| [Test summary](docs/test-summary.md) | What is tested, sorted by risk, and what isn't |
 | [How quality is measured](docs/evaluation-plan.md) | The questions, the scores and their limits |
 | [Development](docs/development.md) | Run it without Docker, tests, checks |
 | [Project status](docs/PROJECT_STATUS.md) | What was done when |

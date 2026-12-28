@@ -139,6 +139,7 @@ _Baseline set 2026-11-25 (mentor review): 32 modules, 0 owner-written. Owner con
 | `docker-compose.yml` (two workers, sweeper), `Dockerfile` (tokenizer file, fresh code), Qdrant writes in parts, `test_worker_crashes.py`, upload check on GitHub | Runs everything in containers and proves that crashes lose no file | H2 (S6) | Claude | spec approved (tests 9 and 13) | not yet (R16–R18 given; D16 answered, D17 and D18 mostly given) |
 | `Settings.fake_parts`, `warn_about_fake_parts`, new `degraded` values | Every answer made with stand-ins says so | Local v1 (S1) | Claude | **decision** LV1 A (2026-12-28, as recommended); approved the spec | not yet (review gate and defense open) |
 | `README.md`, `docs/development.md`, `tests/unit/test_documents.py` | Short README with proven claims only, C4 picture, and the test that guards names and links | Local v1 (S2) | Claude | **decisions** LV2 A, LV3 A (2026-12-28, as recommended); sorted claims into proven/planned (Q36) | not yet (review gate and defense open) |
+| `docs/test-summary.md`, "Built or planned?" notes on nine design pages | Tests by risk with a "not checked" column; old plans marked as plans | Local v1 (S3) | Claude | **decision** LV4 A (2026-12-28, as recommended) | not yet (review gate and defense open) |
 
 ## Scripts and datasets
 
