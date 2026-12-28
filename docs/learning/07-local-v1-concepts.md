@@ -102,3 +102,16 @@ The owner asked for the full answers to all three, so none counts as answered by
 | R19 | Real OpenAI key, model still `fake`: what is in `degraded`, and who warns? | `["fake_llm"]`. Only the API warns: the embed worker makes vectors, and those are real |
 | R20 | Is the guard test green or red? a) undrawn one-off job, b) box `redis` deleted, c) an arrow turned around | a) green, one-off jobs are skipped on purpose; b) red; c) **green**: the test reads names, not arrows. All three were tried for real |
 | R21 | Forgotten key: a hint in the README (A), or should the API refuse to start (B)? | Recommended: A. Production already refuses; a number for the oldest waiting job (Phase 5) also catches other causes. A stays as it is |
+
+## Defense (2026-12-28)
+The owner asked for the full answers to all three. They are recorded as **answer given**, for practice before an interview.
+
+**D19: "852 tests pass, so 500 people tomorrow?"**
+"No, not yet. The tests prove that the program does the right thing: customers stay apart, and a crash loses no accepted file in our tests. They say nothing about 500 people at once, because we haven't run a load test. I would first measure: raise the load step by step until answers get slow, and then start with a small group well below that point."
+
+**D20: the guard for the test summary.**
+a) Renamed test: **red**. The old name is on the page but no longer in the code, so `named - existing` holds one name.
+b) Emptied test: **green**. The name still exists, and the guard never looks inside. Only a person who reads the change notices. Both were tried for real.
+
+**D21: "Prometheus and a reranker are on your page, but not in the code."**
+"That page is the plan from before the first line of code, and its first lines say what is built and what isn't. We kept the plan because it shows how we decided. A reranker comes only if measuring shows that it helps. The README shows today's program, and a test compares its picture with what really runs."
