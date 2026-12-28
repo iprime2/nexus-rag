@@ -140,6 +140,7 @@ _Baseline set 2026-11-25 (mentor review): 32 modules, 0 owner-written. Owner con
 | `Settings.fake_parts`, `warn_about_fake_parts`, new `degraded` values | Every answer made with stand-ins says so | Local v1 (S1) | Claude | **decision** LV1 A (2026-12-28, as recommended); approved the spec | not yet (review gate and defense open) |
 | `README.md`, `docs/development.md`, `tests/unit/test_documents.py` | Short README with proven claims only, C4 picture, and the test that guards names and links | Local v1 (S2) | Claude | **decisions** LV2 A, LV3 A (2026-12-28, as recommended); sorted claims into proven/planned (Q36) | not yet (review gate and defense open) |
 | `docs/test-summary.md`, "Built or planned?" notes on nine design pages | Tests by risk with a "not checked" column; old plans marked as plans | Local v1 (S3) | Claude | **decision** LV4 A (2026-12-28, as recommended) | not yet (review gate and defense open) |
+| README "Try it" and "If it doesn't work" | Tried from a fresh copy with real services | Local v1 (S4) | Claude (first run); owner's own run open | **decision** LV1 A (2026-12-28, as recommended) | not yet (review gate and defense open) |
 
 ## Scripts and datasets
 

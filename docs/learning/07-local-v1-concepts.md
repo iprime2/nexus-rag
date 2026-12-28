@@ -82,3 +82,14 @@ We draw level 2, because it answers "walk me through your system". Rules: one zo
 **A test's name is not its content.** `test_10_an_embed_worker_killed_before_searchable` sounds like a real kill. Its body only cancels a task inside the test. The page now says "simulated".
 
 **Notes on nine older designs.** Each starts with "Built" and "Planned". The designs stay as they were: they show how the thinking went. The guard test checks that the notes are there and that every test named in the summary exists. It can't check that a "Built" list is right.
+
+**S4, the stranger's test.** A fresh copy, an empty database, only the README's commands.
+
+| Found | What we did |
+|---|---|
+| With a forgotten OpenAI key, `docker compose up --wait` still reports success. The embed worker restarts again and again, and an uploaded file waits forever without a hint | "If it doesn't work" in the README |
+| The commands don't fit Windows | The README says macOS, Linux, or WSL |
+
+**An accident that helped:** in the build container, the program couldn't reach OpenAI at first (a certificate for that container's proxy was missing). So the job really met an outage: it kept the file, waited, tried again, and finished alone after the repair.
+
+**Why "healthy" isn't "works":** a health check asks one program one question. The API was fine. The worker that nobody asked was not. The lesson for later: metrics for waiting jobs (Phase 5).

@@ -84,7 +84,7 @@ Measured in December 2026 with five FAA guides and 20 questions, on one machine,
 
 ## Try it
 
-You need [Docker](https://docs.docker.com/get-docker/) with Compose 2.24 or newer, `curl`, and two API keys: [OpenAI](https://platform.openai.com/api-keys) (paid) and [Gemini](https://aistudio.google.com/apikey). The text of your documents and questions is sent to both companies.
+You need [Docker](https://docs.docker.com/get-docker/) with Compose 2.24 or newer, `curl`, and two API keys: [OpenAI](https://platform.openai.com/api-keys) (paid) and [Gemini](https://aistudio.google.com/apikey). The text of your documents and questions is sent to both companies. The commands are for macOS and Linux; on Windows, use WSL.
 
 **1. Get the code and a settings file.**
 
@@ -130,7 +130,7 @@ read -rs KEY
 curl -H "Authorization: ApiKey $KEY" -F "file=@AC_43-9D.pdf;type=application/pdf" http://localhost:8000/v1/documents
 ```
 
-The answer contains a job with an `id`. Ask for it until its `status` is `COMPLETED`.
+The answer contains a job with an `id`. Ask for it until its `status` is `COMPLETED`, a few seconds for this guide.
 
 ```bash
 curl -H "Authorization: ApiKey $KEY" http://localhost:8000/v1/jobs/<job id>
@@ -143,6 +143,15 @@ curl -H "Authorization: ApiKey $KEY" -H "Content-Type: application/json" -d '{"q
 ```
 
 `citations` names the document and the pages. All addresses are described at <http://localhost:8000/docs>.
+
+**If it doesn't work:**
+
+| You see | Do this |
+|---|---|
+| A question answers "Set NEXUS_…" | That line is missing in `.env`. Add it and repeat step 3 |
+| A job never gets `COMPLETED` | `docker compose logs --tail 20 worker-embed` names the reason, often a missing OpenAI key. Correct `.env` and repeat step 3; the file continues by itself |
+| A job ends as `DEAD_LETTER`, for example because OpenAI refused the key | Correct `.env`, repeat step 3, then `docker compose exec api python -m app.cli retry-job <job id>` |
+| `"degraded": ["fake_embeddings", …]` | The program still runs with stand-ins. Check the five lines of step 2 and repeat step 3 |
 
 **Stop:** `docker compose down` keeps the data, `docker compose down -v` deletes it. If a port is taken, choose another one, for example `POSTGRES_PORT=5433 docker compose up -d`.
 

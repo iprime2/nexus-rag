@@ -80,6 +80,22 @@ Sorted by risk: the worst thing that could happen comes first. The last column m
 
 **Not checked: load.** We don't know how many users or documents the program can take. The load test is planned for March 2027.
 
+## The README's steps, followed like a stranger
+
+Done by hand on 2026-12-28 with a fresh copy, an empty database, and real OpenAI and Gemini calls:
+
+| Step | Result |
+|---|---|
+| Start everything | 58 seconds, with most downloads already on the machine. A first start takes longer |
+| Upload AC 43-9D (0.5 MB) | Searchable after 1.5 seconds |
+| Ask the README's question | Right answer with pages 3 to 5, after 1.0 second |
+| Ask something the guide doesn't know | Refused |
+| Ask as a second customer without documents | Refused |
+| OpenAI not reachable for about two minutes | The file waited and finished without a new upload |
+| Key or model line forgotten | The error names the missing line. A waiting job gives no hint, so the README says where to look |
+
+**Not checked:** a second person on another computer, Windows, and a key that OpenAI refuses.
+
 ## Run them yourself
 
 See [Development](development.md#checks).
