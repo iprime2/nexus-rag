@@ -35,3 +35,16 @@ We draw level 2, because it answers "walk me through your system". Rules: one zo
 |---|---|---|
 | Q38 | Which level: a) the sweeper reads Postgres and rings through Redis, b) a technician asks NexusRAG, which uses OpenAI and Gemini, c) inside the extract worker, text is cleaned, then cut | b ✅, c ✅. a ❌ said 3; it is 2, because separate programs and stores talk to each other |
 | Q39 | Two things wrong or missing in the README picture | Named Celery and Redis: the right area, but both are in the picture. Answer given: the sweeper is missing, Bedrock is wrong |
+
+## Lesson 3: a test summary people can trust (2026-12-28)
+"594 tests pass" says nothing about what was checked. Start with what the reader is afraid of: the risk, how it is checked, the result, and **what is not checked**. The last column makes people trust the rest.
+
+**A test without a battery.** A test that can't fail looks the same as a passing one. Ask: "If I delete the code it protects, does it turn red?" A search for customer B in an empty database finds nothing with or without the customer filter, so it proves nothing. Our real test gives A the best match and B a worse one, and expects B to get only its own.
+
+**Two kinds of permission.** Between companies (customer A never sees B): built and tested. Inside one company (an intern must not read the salary file): not built. Today every key of a customer sees all documents of that customer.
+
+### Check-question results (honest record)
+| # | Question | Result |
+|---|---|---|
+| Q40 | What does the empty-database test prove, and what would you change? | Explained why permissions matter, with a good example (intern and CFO salary) that shows a missing feature. The question about the test itself wasn't answered; answer given |
+| Q41 | What do we say about 1,000 users at once? | ❌ "Our code is scalable". We have no load test, so the honest text is "not tested, planned for March 2027"; answer given |
