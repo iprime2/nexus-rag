@@ -7,9 +7,14 @@ container. The restarts can't fix the database; they only add a restart storm
 on top of the outage.
 
 Readiness answers "can this instance serve real requests right now?" and
-checks every dependency. A failing readiness check (HTTP 503) takes the
+checks every dependency. A failing required check (HTTP 503) takes the
 instance out of load-balancer rotation *without* killing it. When the
 dependency recovers, the next check passes and traffic returns.
+
+Redis is reported but not required (owner decision, 2026-12-27): it only tells
+workers about new files, and without it the sweeper does that later. If it were
+required, a Redis outage would take *every* instance out at the same moment,
+although uploads, search and answers still work.
 """
 
 from fastapi import APIRouter, Request, Response, status
@@ -33,17 +38,17 @@ async def live() -> LivenessResponse:
     responses={503: {"model": ReadinessResponse, "description": "A dependency is not ready"}},
 )
 async def ready(request: Request, response: Response) -> ReadinessResponse:
-    """Check every dependency concurrently; 200 if all are usable, otherwise 503."""
+    """Check every dependency concurrently; 503 if a required one isn't usable."""
     checks: list[ReadinessCheck] = request.app.state.readiness_checks
     per_check_timeout_s: float = request.app.state.settings.readiness_timeout_seconds
 
     results = await run_checks(checks, per_check_timeout_s)
 
-    all_ok = all(result.status == "ok" for result in results.values())
-    if not all_ok:
+    is_ready = all(results[check.name].status == "ok" for check in checks if check.required)
+    if not is_ready:
         response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
     return ReadinessResponse(
-        status="ready" if all_ok else "not_ready",
+        status="ready" if is_ready else "not_ready",
         checks={
             name: CheckStatus(status=r.status, latency_ms=r.latency_ms, error=r.error)
             for name, r in results.items()

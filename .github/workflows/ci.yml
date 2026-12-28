@@ -104,6 +104,24 @@ jobs:
           curl --fail --silent --show-error http://localhost:8000/health/ready
           echo
 
+      - name: Smoke test — the workers finish an uploaded file
+        run: |
+          cli() { docker compose exec -T api python -m app.cli "$@"; }
+          cli create-tenant --slug smoke --name Smoke
+          KEY=$(cli create-api-key --tenant smoke --name ci | grep -oE 'nxr_[A-Za-z0-9_-]+' | head -1)
+          echo "::add-mask::$KEY"
+          echo "Drain the fuel tank before any repair." > smoke.txt
+          JOB=$(curl --fail --silent --show-error -H "Authorization: ApiKey $KEY" \
+            -F "file=@smoke.txt;type=text/plain" http://localhost:8000/v1/documents | jq -r .job.id)
+          for _ in $(seq 60); do
+            STATUS=$(curl --fail --silent --show-error -H "Authorization: ApiKey $KEY" \
+              "http://localhost:8000/v1/jobs/$JOB" | jq -r .status)
+            echo "$STATUS"
+            [ "$STATUS" = COMPLETED ] && exit 0
+            sleep 1
+          done
+          exit 1
+
       - name: Show container logs on failure
         if: failure()
         run: docker compose logs --no-color --timestamps

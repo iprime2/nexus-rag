@@ -147,7 +147,9 @@ erDiagram
         text status
         text checkpoint
         int attempt
+        int failed_tries
         int max_attempts
+        timestamptz outage_since
         timestamptz cancel_requested_at
         text lease_owner
         timestamptz lease_expires_at
@@ -263,7 +265,8 @@ Tables added beyond the suggested list: `api_keys`, `ingestion_batches`, `ingest
 - `lease_owner` / `lease_expires_at`: set when a worker claims the job and extended by heartbeat. Expired leases are recovered by the sweeper.
 - `checkpoint` (`extract | embed`): the stage a `RETRY_PENDING` job resumes from. Embedding retries don't redo extraction.
 - `cancel_requested_at`: cooperative cancellation for jobs in an active stage.
-- `first_attempt_at` is derived from `ingestion_job_events`. It bounds the wall-clock retry deadline for throttling and outage errors.
+- `failed_tries` counts the failures that use up a try; the job is dead-lettered when it reaches `max_attempts`. `attempt` can't do this, because a healthy job is claimed twice (extract, embed).
+- `outage_since`: when the current outage began. It bounds the retries during throttling and outages (6 h), which use up no try.
 - Indexes:
   - `(status, lease_expires_at)` and `(status, next_retry_at)`: sweeper scans;
   - `(tenant_id, batch_id, status)`: batch progress;
@@ -315,11 +318,10 @@ Tables added beyond the suggested list: `api_keys`, `ingestion_batches`, `ingest
 Postgres connections are a real limit (default `max_connections = 100`):
 
 ```
-API:     replicas × uvicorn workers × pool_size (+ max_overflow)
-Workers: worker containers × celery concurrency × pool_size
+processes × (NEXUS_DB_POOL_SIZE + NEXUS_DB_MAX_OVERFLOW)
 ```
 
-Example: 4 worker containers × 8 prefork processes × pool size 5 = **160 connections**, which exceeds the default. The design uses **small per-process pools** (`pool_size=2`, `max_overflow=2`) in workers, and the connection budget is part of the scaling test plan. If more headroom is needed, add **PgBouncer** (transaction pooling) or RDS Proxy on AWS.
+A worker is one process: its threads share one pool, so more jobs at once don't add connections. With the default pool of 5 + 5, the Compose stack (API, extract worker, embed worker, sweeper) can open at most 4 × 10 = **40** connections; 7 were open after indexing 15 FAA guides (2026-12-27). Ten processes reach the limit of 100, so lower the pool before starting more. If that isn't enough, add **PgBouncer** (transaction pooling) or RDS Proxy on AWS.
 
 ## 7. Deferred / to evaluate
 

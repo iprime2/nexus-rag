@@ -33,7 +33,7 @@ from app.db.models import Document, DocumentStatus, DocumentVersion, VersionStat
 from app.ingestion.chunk_store import chunk_id
 from app.ingestion.chunking import Chunk
 from app.ingestion.embedding.batcher import embed_chunks
-from app.ingestion.embedding.models import EmbeddingError
+from app.ingestion.embedding.models import EmbeddingError, Vector
 from app.ingestion.embedding.provider import EmbeddingProvider
 from app.vectorstore import VectorPoint, VectorStore, VectorStoreUnavailableError
 
@@ -108,7 +108,8 @@ async def index_version(
             "VECTOR_STORE_UNAVAILABLE", "The vector store is unavailable.", retryable=True
         ) from error
 
-    activated = await _activate(session, settings, tenant_id, document_id, version_id)
+    async with session.begin():
+        activated = await activate_version(session, settings, tenant_id, document_id, version_id)
     if activated is None:  # document or version gone meanwhile: undo, don't activate
         await _mark_failed(session, store, tenant_id, version_id, "VERSION_NOT_INDEXABLE")
         raise IndexingError(
@@ -121,11 +122,11 @@ async def index_version(
     if superseded is not None:
         # VD4: search already drops these points (not current); a later
         # cleanup can remove them. Never fail an indexed version for this.
-        await _delete_best_effort(store, tenant_id, superseded)
+        await delete_vectors_best_effort(store, tenant_id, superseded)
     if activated.cancelled:
         # CG rule 8: cancelled while we were embedding. Search already hides the
         # document, but its vectors would take places in the top k.
-        await _delete_best_effort(store, tenant_id, version_id)
+        await delete_vectors_best_effort(store, tenant_id, version_id)
         raise IndexingError(
             "DOCUMENT_CANCELLED",
             "The document was cancelled while it was being indexed.",
@@ -159,6 +160,27 @@ async def write_vectors(
     makes the document and version active.
     """
     vectors = await embed_chunks(chunks, provider, settings.embedding)
+    await upsert_vectors(
+        store,
+        tenant_id=tenant_id,
+        document_id=document_id,
+        version_id=version_id,
+        chunks=chunks,
+        vectors=vectors,
+    )
+    return len(vectors)
+
+
+async def upsert_vectors(
+    store: VectorStore,
+    *,
+    tenant_id: uuid.UUID,
+    document_id: uuid.UUID,
+    version_id: uuid.UUID,
+    chunks: Sequence[Chunk],
+    vectors: Sequence[Vector],
+) -> None:
+    """Point IDs are chunk IDs, so writing the same version twice adds nothing (VS3)."""
     await store.upsert(
         [
             VectorPoint(
@@ -172,10 +194,9 @@ async def write_vectors(
             for chunk, vector in zip(chunks, vectors, strict=True)
         ]
     )
-    return len(vectors)
 
 
-async def _delete_best_effort(
+async def delete_vectors_best_effort(
     store: VectorStore, tenant_id: uuid.UUID, version_id: uuid.UUID
 ) -> None:
     try:
@@ -185,61 +206,62 @@ async def _delete_best_effort(
 
 
 @dataclass(frozen=True, slots=True)
-class _Activated:
+class Activated:
     previous: uuid.UUID  # the version that was current; this version's own ID when none was
     cancelled: bool  # the document is CANCELLED, so its current version stays hidden
 
 
-async def _activate(
+async def activate_version(
     session: AsyncSession,
     settings: Settings,
     tenant_id: uuid.UUID,
     document_id: uuid.UUID,
     version_id: uuid.UUID,
-) -> _Activated | None:
-    """Transaction 2. ``None`` if the version can't be activated.
+) -> Activated | None:
+    """Inside the caller's transaction. ``None`` if the version can't be activated.
+
+    The caller commits, so a worker (H2) finishes its job in the same transaction.
 
     A cancelled document still gets its version switched: failing the version
     would free the file's checksum, and uploading it again would then create a
     second, valid copy of a cancelled guide (CG rule 2).
     """
-    async with session.begin():
-        # Lock the document first, then the version: one order for every writer,
-        # so two switches on the same document wait instead of deadlocking.
-        document = await session.scalar(
-            select(Document)
-            .where(Document.tenant_id == tenant_id, Document.id == document_id)
-            .with_for_update()
-        )
-        version = await session.scalar(
-            select(DocumentVersion)
-            .where(DocumentVersion.tenant_id == tenant_id, DocumentVersion.id == version_id)
-            .with_for_update()
-        )
-        if (
-            document is None
-            or version is None
-            or document.status not in _INDEXABLE
-            or document.deleted_at is not None
-            or version.status in _DEAD
-        ):
-            return None
+    # Lock the document first, then the version: one order for every writer,
+    # so two switches on the same document wait instead of deadlocking.
+    document = await session.scalar(
+        select(Document)
+        .where(Document.tenant_id == tenant_id, Document.id == document_id)
+        .with_for_update()
+    )
+    version = await session.scalar(
+        select(DocumentVersion)
+        .where(DocumentVersion.tenant_id == tenant_id, DocumentVersion.id == version_id)
+        .with_for_update()
+    )
+    if (
+        document is None
+        or version is None
+        or document.status not in _INDEXABLE
+        or document.deleted_at is not None
+        or version.status in _DEAD
+    ):
+        return None
 
-        previous = document.current_version_id
-        if previous is not None and previous != version_id:
-            old = await session.scalar(
-                select(DocumentVersion)
-                .where(DocumentVersion.tenant_id == tenant_id, DocumentVersion.id == previous)
-                .with_for_update()
-            )
-            if old is not None:
-                old.status = VersionStatus.SUPERSEDED.value
-        version.status = VersionStatus.ACTIVE.value
-        version.indexed_at = datetime.now(UTC)
-        version.embedding_model = settings.embedding_model
-        document.current_version_id = version_id
-        cancelled = document.status == DocumentStatus.CANCELLED.value
-    return _Activated(previous or version_id, cancelled)
+    previous = document.current_version_id
+    if previous is not None and previous != version_id:
+        old = await session.scalar(
+            select(DocumentVersion)
+            .where(DocumentVersion.tenant_id == tenant_id, DocumentVersion.id == previous)
+            .with_for_update()
+        )
+        if old is not None:
+            old.status = VersionStatus.SUPERSEDED.value
+    version.status = VersionStatus.ACTIVE.value
+    version.indexed_at = datetime.now(UTC)
+    version.embedding_model = settings.embedding_model
+    document.current_version_id = version_id
+    cancelled = document.status == DocumentStatus.CANCELLED.value
+    return Activated(previous or version_id, cancelled)
 
 
 async def _mark_failed(
@@ -273,4 +295,4 @@ async def _mark_failed(
     if was_active:
         return
     # Points of a FAILED version are never returned; removing them saves space.
-    await _delete_best_effort(store, tenant_id, version_id)
+    await delete_vectors_best_effort(store, tenant_id, version_id)

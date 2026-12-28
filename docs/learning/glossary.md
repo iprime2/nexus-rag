@@ -18,6 +18,7 @@ See `docs/PROJECT_STATUS.md` and [ADR-0014](../adr/0014-revised-v1-schedule.md) 
 | V1–V4 | W3 decisions 1–4 | Who retries, batch limits, retry numbers, what to retry (see `03-embedding-concepts.md`) |
 | E1–E3 | W3 lessons 1–3 | E1 what an embedding is, E2 batching, E3 retries with backoff and the fake provider |
 | VS1–VS3 | W4 lessons 1–3 (vector search) | VS1 why a vector database and what Qdrant stores, VS2 the tenant filter, VS3 idempotent indexing and two-store consistency (see `04-vector-search-concepts.md`) |
+| H2-1 to H2-4 | H2 decisions 1–4 | Who finds an unreadable file, how a ticket is checked, how long a lease lasts, whether an outage uses up tries (see `docs/specs/h2-background-workers.md`) |
 | CA1–CA3 | W5 lessons 1–3 (cited answers) | CA1 grounded prompts and citations, CA2 the LLM provider and the fake LLM, CA3 streaming (SSE) and tracing (Langfuse) (see `05-cited-answers-concepts.md`) |
 | GD1… | W5 generation decisions | Decisions about the answer LLM: GD1 which provider and model, GD1a switchable provider, GD2 two adapters (`anthropic`, `openai_compatible`) plus the fake, GD3 Gemini preset, fallback chain of at most 3 within 30 s, fake for automated tests, GD4 Langfuse Cloud in dev and production, GD4a on/off and capture-text switches (see `05-cited-answers-concepts.md`) |
 | Evidence gate | — | A check before the LLM call: if the best search score is too low, answer "insufficient evidence" without calling the model |
@@ -109,6 +110,14 @@ See `docs/PROJECT_STATUS.md` and [ADR-0014](../adr/0014-revised-v1-schedule.md) 
 | PR | Pull Request | A proposed change on GitHub, reviewed before merging into `main` |
 | CAS | Compare-And-Swap | Update a row only if it still has the value you expect (`UPDATE … WHERE status = 'X'`), so two workers can't both win |
 | Celery | — | A Python task-queue library; runs slow work (ingestion) in background workers |
+| Broker / queue | — | The waiting line for messages between programs (Redis for us). Not a cache: a lost cache entry is read again, a lost message means the work never happens until someone notices |
+| Lease | — | A worker's promise with an end time: "this job is mine until 10:05". When it runs out, another worker may take the job |
+| Heartbeat | — | A worker moving its lease forward while it works: "I'm still alive" |
+| Fencing token | — | A number that goes up each time a job is taken. Only the newest number may write, so a worker that slept can't overwrite the new owner's work (our `attempt`) |
+| Checkpoint | — | The last saved step of a job. The next worker continues from there |
+| Sweeper / reconciler | — | A small program that regularly compares the job table with reality and repairs jobs that got stuck |
+| Dead letter | — | The shelf for jobs that failed too often. A person looks at them; they are never retried forever |
+| Graceful stop | SIGTERM, then SIGKILL | SIGTERM asks a program to finish its work and end; SIGKILL ends it at once. Docker sends the first, waits, then sends the second |
 | 202 Accepted | HTTP status 202 | "Received; processing later" — what the upload API returns before ingestion finishes |
 | S3 | Simple Storage Service | Amazon's object storage API; locally we run **SeaweedFS**, which speaks the same API |
 | SHA-256 | Secure Hash Algorithm, 256-bit | A fingerprint of a file's bytes; same file → same hash (used for dedupe and dataset pinning) |

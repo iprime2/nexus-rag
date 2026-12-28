@@ -457,7 +457,7 @@ flowchart TD
 | `app/ingestion/upload.py` | `receive_upload`: an async context manager. Feeds `request.stream()` into `MultipartParser`; the callbacks count (`>` limit → 413), hash, sniff after 8 KiB and write the temp file. The temp file is always deleted on exit, success or error |
 | `app/ingestion/extraction/sniff.py` | `sniff_mime_type(head)`: `%PDF-` at offset 0, or no binary control bytes → text; otherwise `None` (415) |
 | `app/ingestion/extraction/isolated.py` | `IsolatedExtractor.extract`: a semaphore slot, then a child process (forkserver, parser preloaded) with `RLIMIT_AS`; the answer comes back over a one-way pipe. Timeout, crash or no answer → kill + `ExtractionError`. Also kills the child if the caller is cancelled |
-| `app/ingestion/ingest.py` | `ingest_upload`: duplicate check first (P1) → extract → chunk → S3 → register in `begin_nested()`. Catches only the `uq_document_versions_tenant_checksum_live` violation and re-reads the winner. Does not commit: the route does |
+| `app/ingestion/ingest.py` (**H2 replaced this** with `submission.py`, see "Hardening H2") | `ingest_upload`: duplicate check first (P1) → extract → chunk → S3 → register in `begin_nested()`. Catches only the `uq_document_versions_tenant_checksum_live` violation and re-reads the winner. Does not commit: the route does |
 | `app/ingestion/documents.py` | `get_document(session, tenant_id, id)`: the tenant is in the `WHERE` clause (L4) |
 | `app/api/routes/documents.py` | The two routes; `asyncio.timeout` around receiving only (`reschedule(None)` once the body is in); the token counter is built on first use |
 | `app/api/errors.py` | Problem-details (RFC 9457) responses: `type`, `title`, `status`, `detail`, `code`, `request_id`, media type `application/problem+json` |
@@ -521,3 +521,130 @@ All written first and passing (2026-12-20): unit `test_sniff.py`, `test_upload.p
 ### Exercises
 1. In a Python shell: `b"%PD".startswith(b"%PDF-")`. Then write the 3-line buffer loop that fixes it.
 2. Open two `psql` sessions. In session 1, `BEGIN;` and insert a version; in session 2, insert the same `(tenant_id, checksum)`. Watch session 2 wait, then `COMMIT` or `ROLLBACK` session 1 and predict what session 2 prints each time.
+
+## Hardening H2: background workers (started 2026-12-27)
+
+Scope: tracker l3-6, target 2027-01-06. Spec: [h2-background-workers.md](../specs/h2-background-workers.md). Four lessons in chat on 2026-12-27, told as the story of a laundry.
+
+### Lesson 1: the ticket
+| | |
+|---|---|
+| Naive way | The customer waits at the counter until the washing is done. Our upload does this today |
+| Why it breaks | Long waits, a line at the counter (two files at a time), and an OpenAI outage means uploading again |
+| Better way | Check the file, save it, hand out a ticket (`202 Accepted` + job number). Everything slow comes later, in a worker |
+
+A ticket is a promise, so the file must be **saved before** it is handed out.
+
+### Lesson 2: the notebook and the bell
+The **notebook** is the job table in Postgres, the **bell** is a message in Redis. Only ringing the bell leaves no record. So: write in the notebook first, then ring. After a crash between the two steps, the job is still in the notebook.
+
+**Queue, not cache.** The order "database first, then Redis" looks like caching, but a lost cache entry is read again, while a lost message means the work never happens until someone notices.
+
+NestJS comparison: Celery + Redis is what BullMQ + Redis is in Node.
+
+### Lesson 3: the washer who faints, or only sleeps
+- **Faints:** he wrote "mine until 10:07" (a **lease**) and keeps moving it forward while he works (a **heartbeat**). When it runs out, someone else may take the job and continues from the last saved step (the **checkpoint**).
+- **Sleeps and wakes up:** he doesn't know that he slept. Every attempt has a number, and the notebook accepts only the newest (a **fencing token**).
+
+### Lesson 4: the evening check
+A **sweeper** walks through the notebook every minute. A job that waits too long: ring again. A lease that ran out: back in the line. Ringing twice is harmless, because only one worker can take the job. A lost message costs time, never the work. A job that fails three times goes to the **dead letter** shelf.
+
+### How the code works (S1 to S6)
+| File | What it does |
+|---|---|
+| `failures.py` | Pure rules: which kind of failure is it, and what happens next |
+| `job_runner.py` | Takes a job, keeps its lease alive next to the work, stops when the job is lost, records failures. Knows nothing about PDFs |
+| `stages.py` | The work itself: `run_extract` and `run_embed` |
+| `job_queue.py` | `put_in_line`: notes in Postgres that a job was sent, and sends the message |
+| `submission.py` | The upload's part: duplicate? room in the line? save the file, then document + version + job in one transaction |
+| `api/routes/jobs.py` | `GET /v1/jobs/{id}`, the ticket's status |
+| `sweeper.py` | Once a minute: finds stuck jobs in Postgres and moves them on |
+| `dead_letter.py` | The shelf: `dead-jobs` lists it, `retry-job` gives a job three new tries |
+| `app/worker/` | The programs: `python -m app.worker extract`, `embed` or `sweep`. The only place that knows Celery |
+
+```mermaid
+flowchart LR
+    Q[QUEUED] -->|take| X[read the file] --> C[cut] -->|passages + CHUNKED, one transaction| K[CHUNKED]
+    K -->|take| E[get vectors] --> V[write to Qdrant] -->|searchable + COMPLETED, one transaction| D[COMPLETED]
+```
+
+**Notebook and bell can't be changed in one step**, because Postgres and Redis share no transaction. So `put_in_line` locks the job, writes "sent", sends the message, and then commits:
+
+| What goes wrong | What happens |
+|---|---|
+| The worker is faster than our commit | It waits for the lock, then takes the job |
+| Redis is down | Everything is undone; the job still says "never sent", and the sweeper finds it |
+| We crash after sending | The worker finds an unchanged job and does nothing; the sweeper sends again |
+
+**What an upload does now, in order.** The order is the point: whatever breaks, the user never holds a ticket for a file we don't have.
+
+| Step | If it fails |
+|---|---|
+| 1. Same file already here? → `200` with the old ticket | |
+| 2. Fewer than 5,000 unfinished jobs? | `429`, nothing saved |
+| 3. Save the file in object storage | `503`, no ticket |
+| 4. Document + version + job, one transaction | Error, no ticket; an unused file stays in storage |
+| 5. Ring the bell (Redis) | Nothing: `202` anyway, the sweeper rings later |
+
+**A slow Redis is worse than a dead one.** A dead Redis refuses at once. A hanging one keeps each upload waiting for 5 seconds, and each holds a database connection meanwhile. A process has ten, so ten uploads would block everybody, also people who only search. `JobSender` lets two uploads send at a time; the others leave their job to the sweeper after half a second.
+
+**One round of the sweeper.** It remembers nothing; it only asks Postgres. So it may crash, start late or run twice.
+
+| It looks for | It means | It does |
+|---|---|---|
+| A lease that ran out | The worker died | Counts one failed try; next try or dead letter |
+| Never sent, 30 seconds old | Redis was down, or the API died | Sends |
+| Sent 15 minutes ago, nobody took it | Redis lost the message | Sends again |
+| A retry whose time has come | Normal | Sends |
+
+**Look again under the lock.** The sweeper first makes a list, then repairs job by job. In between, a slow worker may renew its lease. So before it takes a job away, it locks the row and checks the lease again.
+
+**Three rules that keep it alive.** Redis is down: stop sending for this round, or 500 jobs would each wait for it. One job causes an error: log it and go on with the next. The whole round fails: log it and try again in a minute.
+
+**Who may be "not ready"?** `/health/ready` tells a load balancer whether to send users to this copy of the API. It used to say "no" when Redis was down. But then *every* copy says "no" at the same moment, although uploads and answers still work. So Redis is shown but doesn't count.
+
+**One event loop per worker process.** Celery runs plain functions in threads, our code is async, and an async database engine belongs to one event loop. So the worker keeps one loop in its own thread, and each Celery thread hands its job to that loop and waits.
+
+**Stopping politely.** Docker says "stop" (SIGTERM), waits, then pulls the plug (SIGKILL). The worker uses the wait (120 seconds) to finish its running job and takes no new one. So a new release costs no job a try. Without the wait, Docker pulls the plug after 10 seconds.
+
+**Two old problems that only the real containers showed.**
+
+| Problem | Why no test saw it | Fix |
+|---|---|---|
+| A document with more than about 1,000 passages could never be indexed: all vectors went to Qdrant in one request, and it refuses more than 32 MB | Our largest guide has 838 passages, just under the limit | Write 256 at a time. A half-written document is invisible, and the next try overwrites it |
+| `docker compose up --build` could run the **old** code after a change | GitHub starts with an empty cache each time | uv rebuilds our package on every build |
+
+**A test gap found by planting mistakes.** With the attempt check removed, the first version of the "sleeping worker" test still passed: by the time the old worker woke up, the job had moved on, so the *status* alone refused it. The attempt number matters when both workers are at the **same step**. `test_11d_two_readers_at_the_same_step` covers that.
+
+### Check-question results (honest record)
+| Lesson | Question | Result |
+|---|---|---|
+| 1 | What comes before the ticket: check, vectors, saving the file? | Check ✅; saving the file was missed, answer given |
+| 2 | Which order survives a crash? | ✅ database first, and named reconciling unprompted. Corrected: Redis is a queue here, not a cache |
+| 3 | From when may Sara take the job? | ✅ 10:07. Corrected: she assumes the worker is gone, not that the job is done |
+| 3 | Which write is accepted? | ✅ the one with the newest attempt number |
+| 4 | Which jobs does the sweeper repair? | Partly: the waiting job ✅; the job with the expired lease was missed, answer given |
+
+### Review gate R16–R18 (PR #51, 2026-12-28)
+The owner asked for the full answers; all three were **given**, not answered.
+
+| # | Question | Answer (given) |
+|---|---|---|
+| R16 | In the embed stage: worker killed, OpenAI down five times within an hour, worker killed, OpenAI down once more, worker killed. How many tries are used? | 1, 1, 2, 2, 3 → `DEAD_LETTER`. An outage says nothing about the file, so it costs no try. A dead worker might be the file's fault, so it does |
+| R17 | "Sent" is saved in Postgres first, then the message is sent, and an error is only logged. Redis is down for a minute during an upload. When does the job start? | After about 15 minutes. The notebook says "sent" although nothing was, so only the "sent, but nobody came" rule fits. Our code sends inside the transaction: a failed send undoes the note, the job still says "never sent", and the sweeper sends it in the first round after Redis is back |
+| R18 | The embed worker is killed after writing 838 vectors, before the guide is marked searchable | a) Not visible: Postgres decides, and the version isn't `ACTIVE`. b) 838: same IDs, overwritten. c) The PDF isn't read again, because the passages were saved by the first stage. The vectors are paid for again |
+
+### Defense D16–D18 (PR #51, 2026-12-28)
+| # | Question | Owner's answer | Full answer |
+|---|---|---|---|
+| D16 | Why Redis *and* Postgres for jobs? | ✅ Postgres keeps the data when Redis crashes, and the two are reconciled | Added: Redis is there for speed (it wakes a worker at once). The job is saved in the same transaction as its document, so there is never one without the other |
+| D17 | Code reading: which line ends `_work_while_owner` when the work finishes, the job is taken, the work hangs? Why a time limit next to a lease? | Only "a"; the rest was given | `return working.result()`; `raise LostJobError`; `raise StageError("STAGE_TIMEOUT")`. The heartbeat runs next to the work, so it would renew the lease of a hanging job forever and the sweeper would never see it |
+| D18 | How do you know that a crash loses no file, and what isn't proven? | "A crash may lose the file, but the design is robust". Evidence was given | From the `202` on, file and job are saved: shown by killing a real worker and Redis. A crash *before* the `202` loses the upload, and the user has no ticket. Not proven: many users at once, and losing Postgres or the object storage (no tested backups yet) |
+
+### Interview questions
+- **"The upload is saved but your queue is down. What does the user get?"** `202`. The job is in Postgres, so the ticket is true; only the start is delayed.
+- **"How do you deploy a new version while jobs are running?"** Send SIGTERM and wait. The worker finishes its job and takes no new one. A job that needs longer than the wait is cut off, and its lease brings it back.
+- **"What if the sweeper itself dies?"** Nothing is lost: the jobs are in Postgres and the next start finds them all. It logs one line per minute, so a missing line is the alarm.
+- **"Why answer 202 instead of doing the work in the request?"** The work is slow and can fail for reasons the user can't fix. Save the input, answer at once, and retry without the user.
+- **"Your queue loses its messages. What happens?"** Nothing is lost, only delayed: Postgres holds every job, and a sweeper sends the missing messages again.
+- **"Can a job run twice?"** A message can arrive twice, but only one worker can take the job, and an old worker's late write is refused by its attempt number.

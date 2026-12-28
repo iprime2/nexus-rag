@@ -11,7 +11,7 @@ NexusRAG is **one Python codebase and one container image** that runs in differe
 | `api` | Uvicorn + FastAPI | Request rate, open SSE connections | Latency-sensitive. Must never block on document processing. |
 | `worker-extract` | Celery, queue `ingest.extract` | CPU (PDF parsing, chunking) | CPU-bound. Concurrency ≈ CPU cores. |
 | `worker-embed` | Celery, queue `ingest.embed` | Embedding provider rate limit | I/O-bound, waiting on the provider. Higher concurrency, globally rate-limited. |
-| `worker-maint` | Celery, queue `maintenance` + Celery beat | — | Sweeper (recovers stuck jobs), deletion cleanup, superseded-version cleanup. |
+| `worker-maint` | Own program with a one-minute loop, `python -m app.worker sweep` ([ADR-0002, Amendment 1](adr/0002-celery-with-redis-broker.md)) | — | Sweeper (recovers stuck jobs). Later: deletion cleanup, superseded-version cleanup. |
 
 Inside the codebase, **ingestion** and **query** are separate modules with no imports between them. They share only the database models, configuration and provider interfaces. That keeps the option of deploying the query routes as their own `query-api` service, from the same image with a different router set, once benchmarks show that upload traffic and streaming queries interfere.
 

@@ -34,6 +34,8 @@ Probe = Callable[[], Awaitable[None]]
 class ReadinessCheck:
     name: str
     probe: Probe
+    # False: reported, but the instance keeps its traffic without it.
+    required: bool = True
 
 
 @dataclass(frozen=True)

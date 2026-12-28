@@ -214,3 +214,10 @@ def test_answer_settings_have_the_spec_defaults() -> None:
     settings = Settings(_env_file=None)
     assert (settings.context_token_budget, settings.evidence_threshold) == (6000, 0.30)
     assert settings.assembly.context_token_budget == 6000
+
+
+def test_a_lease_must_survive_a_missed_heartbeat() -> None:
+    """H2-3: with a heartbeat as long as the lease, a living worker would lose its job."""
+    with pytest.raises(ValidationError, match="NEXUS_JOB_HEARTBEAT_SECONDS"):
+        Settings(_env_file=None, job_lease_seconds=100, job_heartbeat_seconds=51)
+    assert Settings(_env_file=None).jobs.lease_seconds == 300

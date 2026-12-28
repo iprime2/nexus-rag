@@ -12,6 +12,7 @@ Settings are added group by group, when the feature that needs them is built
 error messages; the real value comes only from ``.get_secret_value()``.
 """
 
+from datetime import timedelta
 from enum import StrEnum
 from functools import lru_cache
 from pathlib import Path
@@ -24,6 +25,7 @@ from sqlalchemy import URL
 from app.generation.models import AssemblySettings
 from app.ingestion.chunking.models import MIN_CHUNK_SIZE, ChunkingSettings
 from app.ingestion.embedding.models import PROVIDER_MAX_INPUTS, EmbeddingSettings
+from app.ingestion.failures import JobSettings, RetryPolicy
 from app.llm.models import ThinkingLevel
 from app.vectorstore.models import VectorStoreSettings
 
@@ -145,12 +147,33 @@ class Settings(BaseSettings):
     max_upload_bytes: int = Field(default=50 * 1024 * 1024, ge=1)
     upload_deadline_seconds: float = Field(default=120.0, gt=0)
     upload_tmp_dir: Path | None = None  # None: the system temp directory
-    # Each upload is parsed in a child process that is killed at the timeout
-    # and capped in memory (decision U6). Worst case per API process:
+    # Each file is parsed in a child process that is killed at the timeout
+    # and capped in memory (decision U6). Worst case per extract worker:
     # max_concurrent_extractions x extraction_memory_mb.
     extraction_timeout_seconds: float = Field(default=60.0, gt=0)
     extraction_memory_mb: int = Field(default=1024, ge=256)
     max_concurrent_extractions: int = Field(default=2, ge=1, le=32)
+
+    # Background jobs (H2, docs/specs/h2-background-workers.md). A worker's lease
+    # outlasts several missed heartbeats; one stage may take the limit at most.
+    job_lease_seconds: float = Field(default=300.0, gt=0)
+    job_heartbeat_seconds: float = Field(default=60.0, gt=0)
+    job_stage_limit_seconds: float = Field(default=900.0, gt=0)
+    # Waits between tries (full jitter), and how long an outage may last.
+    job_retry_base_seconds: float = Field(default=30.0, gt=0)
+    job_retry_cap_seconds: float = Field(default=1800.0, gt=0)
+    job_outage_limit_seconds: float = Field(default=21_600.0, gt=0)
+    # The sweeper (H2 rule 14): how often it looks, and when a job counts as forgotten.
+    job_sweep_interval_seconds: float = Field(default=60.0, gt=0)
+    job_unsent_after_seconds: float = Field(default=30.0, gt=0)
+    job_unclaimed_after_seconds: float = Field(default=900.0, gt=0)
+    # A tenant with this many unfinished jobs gets 429 for new files (H2 rule 6).
+    max_unfinished_jobs_per_tenant: int = Field(default=5_000, ge=1)
+    # Queues are named <prefix>.extract and <prefix>.embed. Tests use their own.
+    job_queue_prefix: str = Field(default="ingest", pattern=r"^[a-z][a-z0-9-]{0,40}$")
+    # Files one embed worker handles at once. Mostly waiting for the provider; more
+    # workers don't help once the provider's rate limit is reached.
+    max_concurrent_embeddings: int = Field(default=4, ge=1, le=64)
 
     # Embedding (W3, docs/specs/w3-embedding-batcher.md). Batches hold at most
     # this many chunks AND tokens (V2); temporary provider failures are retried
@@ -182,6 +205,19 @@ class Settings(BaseSettings):
             host=self.postgres_host,
             port=self.postgres_port,
             database=self.postgres_db,
+        )
+
+    @property
+    def jobs(self) -> JobSettings:
+        return JobSettings(
+            lease_seconds=self.job_lease_seconds,
+            heartbeat_seconds=self.job_heartbeat_seconds,
+            stage_limit_seconds=self.job_stage_limit_seconds,
+            retry=RetryPolicy(
+                base=timedelta(seconds=self.job_retry_base_seconds),
+                cap=timedelta(seconds=self.job_retry_cap_seconds),
+                outage_limit=timedelta(seconds=self.job_outage_limit_seconds),
+            ),
         )
 
     @property
@@ -271,6 +307,14 @@ class Settings(BaseSettings):
         return self
 
     @model_validator(mode="after")
+    def _a_lease_survives_a_missed_heartbeat(self) -> Self:
+        if self.job_heartbeat_seconds * 2 > self.job_lease_seconds:
+            raise ValueError(
+                "NEXUS_JOB_HEARTBEAT_SECONDS must be at most half of NEXUS_JOB_LEASE_SECONDS"
+            )
+        return self
+
+    @model_validator(mode="after")
     def _the_best_passage_always_fits(self) -> Self:
         # W5 spec A5: passages are never cut, so a budget below one chunk could fit nothing.
         if self.context_token_budget < self.chunk_size:
@@ -293,7 +337,7 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     def _production_embeds_for_real(self) -> Self:
         # VD7: fake vectors would make search silently useless, and a missing key
-        # would only show up at the first upload. Both stop production at startup.
+        # would only show up at the first question or job. Both stop production at startup.
         if self.environment is not Environment.PRODUCTION:
             return self
         if self.embedding_provider == "fake":

@@ -11,13 +11,40 @@ and is created once per process.
 from typing import TYPE_CHECKING
 
 import boto3
+from boto3.exceptions import Boto3Error
 from botocore.config import Config
-from botocore.exceptions import ClientError
+from botocore.exceptions import BotoCoreError, ClientError
 
 from app.core.config import Settings
 
 if TYPE_CHECKING:
     from mypy_boto3_s3 import S3Client
+
+
+class StorageError(Exception):
+    """``STORAGE_UNAVAILABLE``: trying again later can work. ``STORAGE_REJECTED``: a
+    wrong key, bucket or permission, which somebody has to fix."""
+
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(f"{code}: {message}")
+        self.code = code
+        self.message = message
+
+
+def http_status(error: Exception) -> int | None:
+    """The status S3 answered with; ``None`` if there was no answer."""
+    # upload_file wraps the ClientError it caught in an S3UploadFailedError.
+    cause = error if isinstance(error, ClientError) else error.__context__
+    if not isinstance(cause, ClientError):
+        return None
+    status: int | None = cause.response.get("ResponseMetadata", {}).get("HTTPStatusCode")
+    return status
+
+
+def storage_error(error: ClientError | BotoCoreError | Boto3Error) -> StorageError:
+    if http_status(error) in (400, 401, 403, 404):
+        return StorageError("STORAGE_REJECTED", "The file storage refused access.")
+    return StorageError("STORAGE_UNAVAILABLE", "The file storage is unavailable.")
 
 
 def create_s3_client(settings: Settings) -> "S3Client":

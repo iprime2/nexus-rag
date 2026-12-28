@@ -6,8 +6,8 @@ stable ``code`` instead of parsing messages::
     {"type": ".../errors/file-too-large", "title": "File too large", "status": 413,
      "detail": "...", "code": "FILE_TOO_LARGE", "request_id": "..."}
 
-Ingestion code raises ``UploadError`` / ``ExtractionError`` with a code and
-knows nothing about HTTP; the status for each code is decided here.
+Ingestion code raises its own errors and knows nothing about HTTP; the status for
+each is decided here.
 """
 
 from typing import Any
@@ -17,8 +17,11 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
 from app.generation.service import AnswerError
-from app.ingestion.extraction import ExtractionError
+from app.ingestion.submission import TooManyJobsError
 from app.ingestion.upload import UploadError
+from app.storage.s3 import StorageError
+
+log = structlog.get_logger(__name__)
 
 ERROR_TYPE_BASE = "https://nexusrag.dev/errors/"
 
@@ -41,8 +44,8 @@ _ANSWER_STATUS = {
     "LLM_FAILED": 502,
     "LLM_REFUSED": 502,
 }
-# Every ExtractionError is a problem with the document itself: 422 (decision U5).
-_EXTRACTION_STATUS = 422
+# A guess: with work going on, some jobs of a full line finish within a minute.
+_FULL_LINE_RETRY_AFTER_SECONDS = 60
 
 
 class ApiError(Exception):
@@ -87,9 +90,21 @@ async def _upload_error(request: Request, error: Exception) -> JSONResponse:
     return problem_response(_UPLOAD_STATUS.get(error.code, 400), error.code, error.message)
 
 
-async def _extraction_error(request: Request, error: Exception) -> JSONResponse:
-    assert isinstance(error, ExtractionError)  # noqa: S101 - registered for ExtractionError only
-    return problem_response(_EXTRACTION_STATUS, error.code, error.message)
+async def _storage_error(request: Request, error: Exception) -> JSONResponse:
+    assert isinstance(error, StorageError)  # noqa: S101 - registered for StorageError only
+    log.error("storage.failed", code=error.code, reason=repr(error.__cause__))
+    if error.code == "STORAGE_UNAVAILABLE":
+        detail = "The file could not be saved. Upload it again later."
+        return problem_response(503, error.code, detail)
+    return problem_response(500, error.code, "The file could not be saved: a problem on our side.")
+
+
+async def _too_many_jobs(request: Request, error: Exception) -> JSONResponse:
+    assert isinstance(error, TooManyJobsError)  # noqa: S101 - registered for TooManyJobsError only
+    detail = f"{error.limit} files are still waiting or being worked on. Try again later."
+    response = problem_response(429, "TENANT_QUOTA_EXCEEDED", detail)
+    response.headers["Retry-After"] = str(_FULL_LINE_RETRY_AFTER_SECONDS)
+    return response
 
 
 async def _answer_error(request: Request, error: Exception) -> JSONResponse:
@@ -100,5 +115,6 @@ async def _answer_error(request: Request, error: Exception) -> JSONResponse:
 def install_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(ApiError, _api_error)
     app.add_exception_handler(UploadError, _upload_error)
-    app.add_exception_handler(ExtractionError, _extraction_error)
+    app.add_exception_handler(StorageError, _storage_error)
+    app.add_exception_handler(TooManyJobsError, _too_many_jobs)
     app.add_exception_handler(AnswerError, _answer_error)

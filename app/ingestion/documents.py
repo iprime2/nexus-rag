@@ -1,4 +1,4 @@
-"""Read a tenant's documents (H1, lesson L4, decision U4).
+"""Read a tenant's documents and jobs (H1, lesson L4, decision U4; H2 rule 5).
 
 The tenant is part of the query itself, never a check after it: another
 tenant's row is never loaded, so nothing added between "fetch" and "check"
@@ -12,7 +12,7 @@ import uuid
 from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.models import Document, DocumentVersion
+from app.db.models import Document, DocumentVersion, IngestionJob
 
 
 async def get_document(
@@ -46,3 +46,26 @@ async def get_document(
         return None
     document, version = row
     return document, version
+
+
+async def get_job(
+    session: AsyncSession, tenant_id: uuid.UUID, job_id: uuid.UUID
+) -> tuple[IngestionJob, uuid.UUID] | None:
+    """The tenant's job with its document's ID. ``None`` as in ``get_document``."""
+    row = (
+        await session.execute(
+            select(IngestionJob, DocumentVersion.document_id)
+            .join(
+                DocumentVersion,
+                and_(
+                    DocumentVersion.id == IngestionJob.document_version_id,
+                    DocumentVersion.tenant_id == IngestionJob.tenant_id,
+                ),
+            )
+            .where(IngestionJob.id == job_id, IngestionJob.tenant_id == tenant_id)
+        )
+    ).one_or_none()
+    if row is None:
+        return None
+    job, document_id = row
+    return job, document_id

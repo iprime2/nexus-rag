@@ -57,14 +57,14 @@ async def test_ready_when_all_dependencies_are_up(ready_settings: Settings) -> N
     }
 
 
-async def test_unreachable_redis_fails_only_its_check(ready_settings: Settings) -> None:
+async def test_without_redis_the_api_stays_ready(ready_settings: Settings) -> None:
     # Port 1 has nothing listening: connection refused (a dead or wrong host).
     code, body, elapsed = await get_ready(
         create_app(ready_settings.model_copy(update={"redis_port": 1}))
     )
 
-    assert code == 503
-    assert statuses(body)["redis"] == "error"
+    assert (code, body["status"]) == (200, "ready")  # uploads and answers still work
+    assert statuses(body)["redis"] == "error"  # but everyone can see it
     assert statuses(body)["postgres"] == "ok"
     assert elapsed < ready_settings.readiness_timeout_seconds + 1
 

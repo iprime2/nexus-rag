@@ -77,10 +77,10 @@ Tenant creation is an operator action (a CLI script) in the initial scope.
 
 | Method | Path | Role | Description |
 |---|---|---|---|
-| `POST` | `/v1/documents` | member+ | Single upload outside a batch: multipart, one field `file` (PDF or plain text, ≤ 50 MiB). **Until H2** it is processed inline ([ADR-0015](adr/0015-roadmap-aligned-local-and-public-v1.md)): `201` `{"outcome": "created", "detected_type", "document"}` or `200` `"duplicate"` with the existing document (same tenant and SHA-256). `document.status` is `ACTIVE` or `CANCELLED`; uploading a cancelled document's file again leaves it cancelled ([spec](specs/cg-cancelled-guides.md)). From H2 (worker queue) → `202` |
+| `POST` | `/v1/documents` | member+ | Single upload outside a batch: multipart, one field `file` (PDF or plain text, ≤ 50 MiB). → `202` `{"outcome": "accepted", "detected_type", "document", "job"}` and `Location: /v1/jobs/{id}`; workers do the slow part ([H2 spec](specs/h2-background-workers.md)). `200` `"duplicate"` with the existing document and its job (same tenant and SHA-256); `job` is `null` if the command line ingested the file. `document.status` is `ACTIVE` or `CANCELLED`; uploading a cancelled document's file again leaves it cancelled ([spec](specs/cg-cancelled-guides.md)). |
 | `POST` | `/v1/documents/checksum-lookup` | member+ | Body `{ "sha256": ["…", …] }` (≤ 1,000) → which checksums already exist. Lets incremental-sync clients skip uploading unchanged files. |
 | `GET` | `/v1/documents?status=&tag=&cursor=` | viewer+ | List |
-| `GET` | `/v1/documents/{id}` | viewer+ | Metadata, current version, latest job status (job status from H2). Another tenant's ID → the same `404` as a missing one |
+| `GET` | `/v1/documents/{id}` | viewer+ | Metadata and current version. Another tenant's ID → the same `404` as a missing one |
 | `GET` | `/v1/documents/{id}/versions` | viewer+ | Version history |
 | `GET` | `/v1/documents/{id}/download` | viewer+ | `302` to a short-lived presigned URL for the current version |
 | `POST` | `/v1/documents/{id}/reindex` | admin | New job for the current version → `202` |
@@ -90,13 +90,13 @@ Tenant creation is an operator action (a CLI script) in the initial scope.
 
 | Method | Path | Role | Description |
 |---|---|---|---|
-| `GET` | `/v1/jobs/{id}` | viewer+ | Status, attempt, stage timings, error (`code`, `message`; no stack traces) |
+| `GET` | `/v1/jobs/{id}` | viewer+ | `id`, `document_id`, `status`, `error` (`code`, `message`), `created_at`, `started_at`, `next_retry_at`, `completed_at`. Finished: `COMPLETED`, `FAILED`, `DEAD_LETTER`, `CANCELLED`. A problem on our side (outage, wrong settings) is shown as `SERVICE_PROBLEM` without the reason. Another tenant's ID → the same `404` as a missing one |
 | `GET` | `/v1/jobs/{id}/events` | admin | State-transition timeline |
 | `POST` | `/v1/jobs/{id}/retry` | admin | `DEAD_LETTER` → `QUEUED` (`409` from any other state) |
 | `POST` | `/v1/jobs/{id}/cancel` | member+ | Cancel (immediate or cooperative, see the ingestion workflow) |
 
 ### Upload validation errors (`error.code`)
-`MALFORMED_UPLOAD` (400), `UPLOAD_TIMEOUT` (408), `FILE_TOO_LARGE` (413), `UNSUPPORTED_TYPE` (415: the first bytes decide, not the name or `Content-Type`), `EMPTY_FILE` (422), `TYPE_MISMATCH` (not used since H1: the bytes decide and the claimed type is only logged), `TOO_MANY_FILES`, `EMPTY_FILE`, `TENANT_QUOTA_EXCEEDED`. Errors found later by workers (`ENCRYPTED_DOCUMENT`, `CORRUPT_DOCUMENT`, `NO_TEXT_LAYER`, `PAGE_LIMIT_EXCEEDED`, `NO_EXTRACTABLE_TEXT`) appear on the job. **Until H2** they come back at once as `422` on `POST /v1/documents`, with nothing stored, plus `EXTRACTION_TIMEOUT`, `DOCUMENT_TOO_COMPLEX` (parser memory cap) and `EXTRACTION_FAILED` (unexpected parser error).
+`MALFORMED_UPLOAD` (400), `UPLOAD_TIMEOUT` (408), `FILE_TOO_LARGE` (413), `UNSUPPORTED_TYPE` (415: the first bytes decide, not the name or `Content-Type`), `EMPTY_FILE` (422), `TYPE_MISMATCH` (not used since H1: the bytes decide and the claimed type is only logged), `TOO_MANY_FILES`, `EMPTY_FILE`, `TENANT_QUOTA_EXCEEDED`. Errors found later by workers (`ENCRYPTED_DOCUMENT`, `CORRUPT_DOCUMENT`, `NO_TEXT_LAYER`, `PAGE_LIMIT_EXCEEDED`, `NO_EXTRACTABLE_TEXT`) appear on the job. So do `EXTRACTION_TIMEOUT`, `DOCUMENT_TOO_COMPLEX` (parser memory cap) and `EXTRACTION_FAILED` (unexpected parser error). `TENANT_QUOTA_EXCEEDED` (429 with `Retry-After`): 5,000 unfinished jobs. `STORAGE_UNAVAILABLE` (503): the file could not be saved, upload it again later.
 
 ## 4. Query
 
@@ -192,10 +192,10 @@ Evaluation will mainly run from a CLI (`python -m app.evaluation run …`). The 
 | Method | Path | Auth | Description |
 |---|---|---|---|
 | `GET` | `/health/live` | none | Process is up (no dependency checks, so an unhealthy DB doesn't cause restart storms) |
-| `GET` | `/health/ready` | none | Can serve: Postgres reachable, migrations current, Redis + Qdrant reachable. Returns per-dependency status. |
+| `GET` | `/health/ready` | none | Can serve: Postgres reachable, migrations current, Qdrant and object storage usable. Returns per-dependency status. Redis is reported but not required: without it uploads and answers still work, and the sweeper tells the workers later (owner decision, 2026-12-27). Alert on `checks.redis`. |
 | `GET` | `/metrics` | internal network only | Prometheus exposition |
 
-Workers expose liveness via a heartbeat file and Celery `inspect ping`, plus a `/metrics` endpoint on a side port.
+Workers have no health address. A worker that hangs or dies is noticed through its jobs: the lease runs out and the sweeper gives the job to another worker. The sweeper logs `sweeper.round` every minute; alert when that line is missing. Metrics for workers are planned (Phase 6).
 
 ## 8. Error format
 

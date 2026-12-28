@@ -245,6 +245,7 @@ class IngestionJob(Base):
             f"checkpoint IS NULL OR {_in('checkpoint', Checkpoint)}", name="checkpoint"
         ),
         CheckConstraint("attempt >= 0 AND max_attempts >= 1", name="attempts"),
+        CheckConstraint("failed_tries >= 0", name="failed_tries"),
         # At most one non-terminal job per version: a duplicate submission is
         # rejected by the database, not by a check-then-insert in Python.
         Index(
@@ -271,7 +272,11 @@ class IngestionJob(Base):
     checkpoint: Mapped[str | None] = mapped_column(Text)
     # Incremented on every claim; doubles as the fencing token for worker writes.
     attempt: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    # Failures that count against the limit (app/ingestion/failures.py). Not
+    # `attempt`: a healthy file is claimed twice, and outages count for nothing.
+    failed_tries: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     max_attempts: Mapped[int] = mapped_column(Integer, default=3, server_default="3")
+    outage_since: Mapped[datetime | None] = mapped_column(_TIMESTAMP)
     lease_owner: Mapped[str | None] = mapped_column(Text)
     lease_expires_at: Mapped[datetime | None] = mapped_column(_TIMESTAMP)
     next_retry_at: Mapped[datetime | None] = mapped_column(_TIMESTAMP)

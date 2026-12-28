@@ -23,8 +23,8 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
-from app.db.models import Document, DocumentChunk, DocumentStatus, DocumentVersion
-from app.ingestion.chunking import Chunk
+from app.db.models import Document, DocumentStatus, DocumentVersion
+from app.ingestion.chunk_store import load_chunks
 from app.ingestion.embedding.models import EmbeddingError
 from app.ingestion.embedding.provider import EmbeddingProvider
 from app.ingestion.indexing import RETRYABLE_EMBEDDING, write_vectors
@@ -96,25 +96,7 @@ async def restore_document(
             return 0
         version_id = document.current_version_id
         assert version_id is not None  # noqa: S101 - cancelling requires a current version
-        rows = await session.scalars(
-            select(DocumentChunk)
-            .where(
-                DocumentChunk.tenant_id == tenant_id,
-                DocumentChunk.document_version_id == version_id,
-            )
-            .order_by(DocumentChunk.chunk_index)
-        )
-        chunks = [
-            Chunk(
-                chunk_index=row.chunk_index,
-                content=row.content,
-                token_count=row.token_count,
-                page_start=row.page_start,
-                page_end=row.page_end,
-                section_path=row.section_path,
-            )
-            for row in rows
-        ]
+        chunks = await load_chunks(session, tenant_id, version_id)
 
     # No transaction while embedding (VD5).
     try:

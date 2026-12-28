@@ -14,7 +14,7 @@
 import uuid
 from collections.abc import Sequence
 
-from sqlalchemy import delete, insert
+from sqlalchemy import delete, insert, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import DocumentChunk, DocumentVersion
@@ -68,3 +68,28 @@ async def save_chunks(
             ],
         )
     return len(chunks)
+
+
+async def load_chunks(
+    session: AsyncSession, tenant_id: uuid.UUID, version_id: uuid.UUID
+) -> list[Chunk]:
+    """The saved chunks in document order, so embedding needs no second read of the file."""
+    rows = await session.scalars(
+        select(DocumentChunk)
+        .where(
+            DocumentChunk.tenant_id == tenant_id,
+            DocumentChunk.document_version_id == version_id,
+        )
+        .order_by(DocumentChunk.chunk_index)
+    )
+    return [
+        Chunk(
+            chunk_index=row.chunk_index,
+            content=row.content,
+            token_count=row.token_count,
+            page_start=row.page_start,
+            page_end=row.page_end,
+            section_path=row.section_path,
+        )
+        for row in rows
+    ]

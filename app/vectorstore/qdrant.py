@@ -36,6 +36,10 @@ DOCUMENT_ID = "document_id"
 VERSION_ID = "document_version_id"
 CHUNK_INDEX = "chunk_index"
 
+# Points per write. Qdrant refuses a request over 32 MB, and a point with 1,536
+# numbers is about 33 KB of JSON, so this is about 8 MB.
+_POINTS_PER_WRITE = 256
+
 # HTTP status codes from Qdrant that mean "can't serve right now".
 _UNAVAILABLE_STATUSES = {404, 408, 429}  # 404: the alias or collection is missing
 
@@ -75,8 +79,12 @@ class QdrantVectorStore:
         self._settings = settings
 
     async def upsert(self, points: Sequence[VectorPoint]) -> None:
-        if not points:
-            return
+        """If a later part fails, the earlier ones stay. Nobody sees them before the version
+        is ACTIVE, and the next try overwrites them (same IDs)."""
+        for start in range(0, len(points), _POINTS_PER_WRITE):
+            await self._write(points[start : start + _POINTS_PER_WRITE])
+
+    async def _write(self, points: Sequence[VectorPoint]) -> None:
         structs = [
             models.PointStruct(
                 id=str(point.id),

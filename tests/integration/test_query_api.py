@@ -17,6 +17,8 @@ from httpx import ASGITransport, AsyncClient
 
 from app.cli import main as cli_main
 from app.core.config import Settings
+from app.ingestion.job_queue import JobSender
+from app.ingestion.job_runner import StageResult
 from app.llm.chain import ChainTimeouts, LLMClient
 from app.llm.fake import FakeLLM
 from app.llm.models import Completed, LLMEvent, LLMRequest, TextDelta, UsageReport
@@ -24,12 +26,11 @@ from app.main import create_app
 from app.vectorstore.fake import InMemoryVectorStore
 from tests.integration.factories import WordCounter
 from tests.integration.test_documents_api import (
-    BODY,
     Factory,
+    Line,
     close,
-    headers,
-    multipart,
     new_key,
+    upload,
 )
 
 if TYPE_CHECKING:
@@ -72,6 +73,9 @@ async def app(settings: Settings, s3: "S3Client") -> AsyncIterator[Any]:
     app.state.vector_store = InMemoryVectorStore()
     app.state.embedding_provider = SameVector(settings.embedding_dimensions)
     app.state.llm_client = LLMClient([PoolProbe(app)], TIMEOUTS)
+    app.state.line = Line()
+    app.state.line.app = app
+    app.state.job_sender = JobSender(app.state.sessionmaker, app.state.line)
     yield app
     await close(app)
 
@@ -91,8 +95,8 @@ async def test_a_tenant_gets_answers_only_from_its_own_documents(
 ) -> None:
     key_a = await new_key(session_factory)
     key_b = await new_key(session_factory)
-    uploaded = await client.post("/v1/documents", content=multipart(BODY), headers=headers(key_a))
-    assert uploaded.status_code == 201
+    uploaded = await upload(client, key_a)
+    assert await app.state.line.work() == [StageResult.DONE]
     document_id = uploaded.json()["document"]["id"]
 
     answer_a = await client.post("/v1/query", **ask("How do I bleed the brakes?", key_a))
@@ -113,7 +117,8 @@ async def test_no_connection_is_held_while_the_model_answers(
     client: AsyncClient, app: Any, session_factory: Factory
 ) -> None:
     key = await new_key(session_factory)
-    await client.post("/v1/documents", content=multipart(BODY), headers=headers(key))
+    await upload(client, key)
+    await app.state.line.work()
 
     response = await client.post("/v1/query", **ask("How do I bleed the brakes?", key))
 
@@ -126,7 +131,8 @@ async def test_a_streamed_answer_holds_no_connection_and_cites_the_document(
     client: AsyncClient, app: Any, session_factory: Factory
 ) -> None:
     key = await new_key(session_factory)
-    uploaded = await client.post("/v1/documents", content=multipart(BODY), headers=headers(key))
+    uploaded = await upload(client, key)
+    await app.state.line.work()
 
     request = ask("How do I bleed the brakes?", key)
     request["headers"]["Accept"] = "text/event-stream"
