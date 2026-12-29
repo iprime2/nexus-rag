@@ -10,6 +10,8 @@ See `docs/PROJECT_STATUS.md` and [ADR-0014](../adr/0014-revised-v1-schedule.md) 
 | W1–W5 | Walking-skeleton steps 1–5 | The thinnest end-to-end RAG path, run from the CLI: W1 extract text, W2 chunk, W3 embed, W4 vector search, W5 cited answer |
 | W2a / W2b | W2 parts a and b | W2a: the pure chunker (PR #27). W2b: saving chunks to Postgres + the original file to object storage + CLI `ingest` |
 | EV | Evaluation | Golden set + first measured baseline report |
+| WA | Web admin panel | WA1 to WA6 are its decisions (ADR-0017); WA-a, WA-b, WA-c are its steps: move the code, login and rights, the page |
+| LG | Login | LG1 to LG4: decisions about login and rights |
 | H1–H5 | Hardening steps 1–5 | H1 upload API, H2 Celery workers, H3 DOCX/HTML extractors (cut), H4 hybrid search (after v1), H5 failure drills (after v1) |
 | Q | Query endpoint | `POST /v1/query` with streamed answers (SSE) |
 | D1 | Deployment 1 | One AWS deployment over HTTPS + demo video; finishing it is **v1** |
@@ -123,7 +125,11 @@ See `docs/PROJECT_STATUS.md` and [ADR-0014](../adr/0014-revised-v1-schedule.md) 
 | S3 | Simple Storage Service | Amazon's object storage API; locally we run **SeaweedFS**, which speaks the same API |
 | SHA-256 | Secure Hash Algorithm, 256-bit | A fingerprint of a file's bytes; same file → same hash (used for dedupe and dataset pinning) |
 | HTTPS / TLS | HTTP Secure / Transport Layer Security | Encrypted HTTP; required so API keys aren't sent in plain text |
-| JWT | JSON Web Token | A signed login token (deferred; v1 uses API keys) |
+| JWT | JSON Web Token | A signed login token that is valid until it expires. Not used here: people get a session (ADR-0017) |
+| CSRF | Cross-site request forgery | A foreign page makes your browser send a request with your login cookie |
+| OWASP | Open Worldwide Application Security Project | Publishes free advice on secure web applications |
+| NIST | National Institute of Standards and Technology | US agency; its password rules (SP 800-63B) are widely followed |
+| Argon2id | – | A slow hash for passwords that needs much memory, so guessing is expensive |
 | ACL / RLS | Access Control List / Row-Level Security | Per-user permissions / database-enforced row filtering (deferred) |
 | Idempotency | — | Running an operation twice gives the same result as running it once. Retries become safe (W2b: delete + insert the version's chunks) |
 | Transaction | — | A group of database statements that commit together (`BEGIN` … `COMMIT`) or are all undone (`ROLLBACK`) |

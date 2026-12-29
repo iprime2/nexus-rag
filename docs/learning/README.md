@@ -15,6 +15,7 @@ One file per phase. Each explains the concepts that phase relies on, in plain la
 | 3: Cited answers (W5) | [05-cited-answers-concepts.md](05-cited-answers-concepts.md): grounded prompts, short source labels, citation checks, the evidence gate |
 | 6: Evaluation (started early) | [06-evaluation-concepts.md](06-evaluation-concepts.md): revisions as metadata, baselines, Hit@5, golden set, data provenance |
 | 3: Local v1 | [07-local-v1-concepts.md](07-local-v1-concepts.md): honest README, C4 diagrams, test summary |
+| Admin panel | [08-admin-panel-concepts.md](08-admin-panel-concepts.md): sessions, roles, password hashes, CSRF |
 
 **Interview questions from outside sources:** [rag-interview-questions.md](rag-interview-questions.md), answered from NexusRAG's design.
 
