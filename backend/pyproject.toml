@@ -2,7 +2,6 @@
 name = "nexus-rag"
 version = "0.1.0"
 description = "Distributed enterprise Retrieval-Augmented Generation platform"
-readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "alembic>=1.20.1",
@@ -37,9 +36,6 @@ packages = ["app"]
 [tool.ruff]
 line-length = 100
 target-version = "py312"
-# Design docs contain illustrative pseudo-code in Markdown; don't lint or reformat it.
-# .claude/ holds vendored agent tooling (vibe-setup) that follows its upstream style.
-extend-exclude = ["docs", ".claude"]
 
 [tool.ruff.lint]
 select = [

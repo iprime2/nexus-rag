@@ -7,7 +7,7 @@
 | `retrieval_snapshot.bin.gz` | Saved passages (text and vectors) of the five guides and the 16 answerable tuning questions, for the search check on GitHub |
 | `retrieval_floor.json` | The lowest search scores the check accepts. Raised on 2026-12-25 when cancelled guides left the search (recall@5 0.875 → 0.9375, MRR 0.677 → 0.755). Since 2026-12-26 it also holds the scores by sentence |
 
-The format, question types, metrics and process are in [docs/evaluation-plan.md](../docs/evaluation-plan.md).
+The format, question types, metrics and process are in [docs/evaluation-plan.md](../../docs/evaluation-plan.md).
 
 ## Adding or verifying a question
 1. Add a line to `golden_set.jsonl` (copy the example from the plan). New ids continue the sequence (`q007` after `q006`).

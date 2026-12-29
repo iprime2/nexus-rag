@@ -10,7 +10,7 @@ import pytest
 
 from app.cli import build_parser
 
-ROOT = Path(__file__).parents[2]
+ROOT = Path(__file__).parents[3]
 # In the picture, but not in docker-compose.yml: people and services outside NexusRAG.
 OUTSIDE = {"client", "openai", "llm", "langfuse"}
 
@@ -75,7 +75,7 @@ def test_links_to_headings_work(page: str) -> None:
 
 def test_every_test_named_in_the_summary_exists() -> None:
     named = set(re.findall(r"`(test_\w+)`", (ROOT / "docs/test-summary.md").read_text()))
-    code = "\n".join(path.read_text() for path in (ROOT / "tests").rglob("test_*.py"))
+    code = "\n".join(path.read_text() for path in (ROOT / "backend/tests").rglob("test_*.py"))
     assert len(named) > 20, "found almost no names: is the pattern wrong?"
     assert named - set(re.findall(r"def (test_\w+)\(", code)) == set()
 

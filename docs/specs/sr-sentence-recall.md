@@ -64,7 +64,7 @@ No new dependency. S4 makes about 20 small calls each to OpenAI embeddings and G
 - The score is about search, not about the written answer.
 
 ## 8. Result (S4, 2026-12-26)
-[Report](../../eval/reports/2026-12-26-sentence-scores.md), same settings and guides as the [run before](../../eval/reports/2026-12-25-cancelled-guides-out.md). Nothing in the search or the answers was changed, so only the measuring is new.
+[Report](../../backend/eval/reports/2026-12-26-sentence-scores.md), same settings and guides as the [run before](../../backend/eval/reports/2026-12-25-cancelled-guides-out.md). Nothing in the search or the answers was changed, so only the measuring is new.
 
 | Score | By page | By sentence |
 |---|---|---|

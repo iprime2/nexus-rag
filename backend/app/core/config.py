@@ -29,6 +29,10 @@ from app.ingestion.failures import JobSettings, RetryPolicy
 from app.llm.models import ThinkingLevel
 from app.vectorstore.models import VectorStoreSettings
 
+# Next to docker-compose.yml, one level above backend/, wherever a command is started from.
+# In the image there is no such file: Compose passes the values as environment variables.
+ENV_FILE = Path(__file__).resolve().parents[3] / ".env"
+
 LlmProvider = Literal["gemini", "anthropic", "openai", "deepseek", "openai_compatible", "fake"]
 FALLBACK_PROVIDERS = frozenset({"gemini", "anthropic", "openai", "deepseek"})
 MAX_FALLBACKS = 2  # GD3: a chain of at most three providers
@@ -71,7 +75,7 @@ class Settings(BaseSettings):
 
     model_config = SettingsConfigDict(
         env_prefix="NEXUS_",
-        env_file=".env",
+        env_file=ENV_FILE,
         env_file_encoding="utf-8",
         # Fail on unknown NEXUS_* keys in .env: a typo like NEXUS_DEUBG is an error, not ignored.
         extra="forbid",

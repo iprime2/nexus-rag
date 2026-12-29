@@ -5,7 +5,7 @@
 #   runtime: only Python + the finished virtualenv; no uv, no build tools,
 #            no source tree, runs as an unprivileged user
 #
-# Build:  docker build -t nexus-rag .
+# Build:  docker build -t nexus-rag backend
 # Run:    docker run --rm -p 127.0.0.1:8000:8000 nexus-rag
 
 ARG PYTHON_IMAGE=python:3.13.18-slim-trixie
@@ -33,7 +33,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 # 2) The application itself, installed as a regular (non-editable) package.
 #    --reinstall-package: uv keeps the built package in the cache mount and looks only at
 #    pyproject.toml to see if it is still fresh, so a code change would run the old code.
-COPY pyproject.toml uv.lock README.md ./
+COPY pyproject.toml uv.lock ./
 COPY app ./app
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked --no-dev --no-editable --reinstall-package nexus-rag
