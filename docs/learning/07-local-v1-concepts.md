@@ -223,3 +223,16 @@ Full answers were given on 2026-12-29; to practise.
 | R22 | Version 1 is in use, version 2 failed. Which word does the list show? | *used for answers*. The code asks "is a finished version in use?" before "did the newest version fail?" |
 | R23 | The query asks for `limit` rows, and the note appears at `len(documents) == limit`. For how many guides is it false? | Exactly 50. "50 rows came back" can mean "50 exist" or "more exist". Asking for one row more tells the two apart. Tried for real with 49, 50 and 51 |
 | R24 | 27 answers given, 25 right; 9 of 36 answerable questions refused. Widen? | No. Right: 25 of 27 = 93%, reached. Refused: 9 of 36 = 25%, more than the allowed 20%, not reached. Both are needed. Look at the 9 refused questions first |
+
+## Defense (l3-8)
+
+Full answers were given on 2026-12-29; to practise.
+
+**D22: `AnswerError(code, f"The answer model failed: {event.message}")`.**
+The customer sees "The answer model failed: The model API answered HTTP 429." They can't do anything with it, and it shows how we are built inside. The log falls back to the same text, so it no longer names the provider and the model, which the operator needs. Two readers need two texts. Tried for real: our test turns red.
+
+**D23: "It cites its sources and still gave an outdated rule. What is the citation worth?"**
+"It makes the answer checkable: you see the guide and the page, so you can notice that it is the 1998 guide. A chatbot without sources would give the same old rule, and nobody could tell. A citation proves where the answer comes from. It doesn't prove that the source is still valid. That is a decision by Quality, so there is a command for it, and after it the old guide isn't used any more."
+
+**D24: "Skip the pilot, 150 technicians on Monday."**
+"I'd start on Monday with three to five technicians instead. First, the answers: we measured 20 questions that we wrote ourselves, not yours. Second, running it: we never measured many users at once, there is no monitoring and no tested backup, and Google's free plan stops at 15 questions a minute. After 40 of your own questions, graded by Quality, we have two numbers and can decide about the first station."
