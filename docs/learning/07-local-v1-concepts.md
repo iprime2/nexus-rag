@@ -132,3 +132,37 @@ You ran the laundry for a year and now leave for good. Sara takes over. She can 
 **Four parts:** the normal week (new customer, new guide, replaced guide, someone leaves), alarms (what you see, what you do, how you know it's fixed), limits (what it can't do, so nobody promises it), and names (who decides what).
 
 **Writing it finds gaps.** "Mark the old guide as cancelled" needs the document's number, and no command shows a customer's documents with their numbers. We knew the trick (upload the same file again, and the answer names it). A new team doesn't.
+
+### Check-question results (honest record)
+| # | Question | Result |
+|---|---|---|
+| Q42 | README, test summary or handover: a) OpenAI was down, upload again? b) tested with 500 users? c) what is it, can I try it? | ✅ all three: handover, test summary, README |
+| Q43 | A guide was replaced: upload the new one or cancel the old one first, and what goes wrong otherwise? | ✅ upload first, wait for `COMPLETED`, then cancel. What goes wrong otherwise was added in the feedback |
+
+**Why that order.** Cancel first, and for a while *no* guide answers: technicians get "not enough information". If the new file then fails, that lasts until somebody repairs it. Upload first, and for a few minutes both guides are searchable, so an answer can still cite the old one. That gap is short, and it ends when you cancel.
+
+## Lesson 5: the first weeks at a customer (2026-12-29)
+Nobody hands a new washing machine to 150 people on day one. An **adoption plan** goes from few to many, and each step has a rule for going on.
+
+| Step | Who | Question | Go on when |
+|---|---|---|---|
+| Prepare | Quality + us | Are the right guides in, and the old ones cancelled? | Quality has signed the list |
+| Pilot | 3 to 5 technicians | Is it right for *their* questions? | The agreed score is reached |
+| Widen | One station | Do people use it without help? | They still use it after two weeks |
+| Everyone | All | | |
+
+**The naive plan** is "install it, send an e-mail". Nobody owns the wrong answers, and after two of them nobody uses it.
+
+**Rules before results.** Agree on the numbers before the pilot starts. Afterwards everybody finds a reason why their number is good enough. A **stop rule** is different from a score: it stops the rollout even if everything else is good.
+
+## Lesson 6: a 5-minute demo that survives a failure (2026-12-29)
+A demo is a story, not a tour of the features: a technician with a problem, an answer with its page, and an honest "I don't know".
+
+| Minute | Show | Why |
+|---|---|---|
+| 0 to 1 | The problem: many guides, one of them cancelled | The listener must want the answer |
+| 1 to 3 | A question; open the cited page next to the answer | Trust comes from the page, not from the text |
+| 3 to 4 | A question the guides can't answer | A refusal is a feature |
+| 4 to 5 | What isn't built, and the next step | You say it before they find it |
+
+**Prepare for failure.** Start everything and upload before the meeting. Save one good run beforehand. If something breaks, say what you see, show the saved run, go on. Never repair in front of the customer.
