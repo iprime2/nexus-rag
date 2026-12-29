@@ -108,41 +108,35 @@ NEXUS_GEMINI_API_KEY=<your Gemini key>
 docker compose up -d --build --wait
 ```
 
-**4. Create a customer and its API key.** The key is shown once.
+**4. Create a customer and its API key.** The second command puts the key straight into `NEXUS_API_KEY` and prints nothing. It stays in this terminal window; for a new window, create a new key.
 
 ```bash
 docker compose exec api python -m app.cli create-tenant --slug skybridge --name "SkyBridge Regional"
 ```
 
 ```bash
-docker compose exec api python -m app.cli create-api-key --tenant skybridge --name try-it
-```
-
-Paste that key here. It stays in this terminal window.
-
-```bash
-read -rs KEY
+export NEXUS_API_KEY=$(docker compose exec -T api python -m app.cli create-api-key --tenant skybridge --name try-it | sed -n 's/^api key: *//p')
 ```
 
 **5. Upload a guide.** Download [AC 43-9D, Maintenance Records](https://www.faa.gov/documentLibrary/media/Advisory_Circular/AC_43-9D.pdf) in your browser and save it in this folder.
 
 ```bash
-curl -H "Authorization: ApiKey $KEY" -F "file=@AC_43-9D.pdf;type=application/pdf" http://localhost:8000/v1/documents
+curl -H "Authorization: ApiKey $NEXUS_API_KEY" -F "file=@AC_43-9D.pdf;type=application/pdf" http://localhost:8000/v1/documents
 ```
 
 The answer contains a job with an `id`. Ask for it until its `status` is `COMPLETED`, a few seconds for this guide.
 
 ```bash
-curl -H "Authorization: ApiKey $KEY" http://localhost:8000/v1/jobs/<job id>
+curl -H "Authorization: ApiKey $NEXUS_API_KEY" http://localhost:8000/v1/jobs/<job id>
 ```
 
 **6. Ask.**
 
 ```bash
-curl -H "Authorization: ApiKey $KEY" -H "Content-Type: application/json" -d '{"question": "What must a maintenance record entry contain?"}' http://localhost:8000/v1/query
+python3 scripts/ask.py "What must a maintenance record entry contain?"
 ```
 
-`citations` names the document and the pages. All addresses are described at <http://localhost:8000/docs>.
+You see the answer, its sources with the pages, and the details; `--json` prints the unchanged reply. All addresses are described at <http://localhost:8000/docs>.
 
 **If it doesn't work:**
 

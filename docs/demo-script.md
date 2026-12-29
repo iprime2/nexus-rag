@@ -13,25 +13,22 @@ Quoted lines are what to say. Say them in your own words.
 docker compose up -d --wait
 ```
 
-3. Create a customer only for the demo, and a key:
+3. Create a customer only for the demo, and a key. The second command prints nothing; the key goes straight into `NEXUS_API_KEY`:
 
 ```bash
 docker compose exec api python -m app.cli create-tenant --slug demo --name Demo
 ```
 ```bash
-docker compose exec api python -m app.cli create-api-key --tenant demo --name demo
-```
-```bash
-read -rs KEY
+export NEXUS_API_KEY=$(docker compose exec -T api python -m app.cli create-api-key --tenant demo --name demo | sed -n 's/^api key: *//p')
 ```
 
 4. Upload both guides:
 
 ```bash
-curl -H "Authorization: ApiKey $KEY" -F "file=@AC43-9C.pdf;type=application/pdf" http://localhost:8000/v1/documents
+curl -H "Authorization: ApiKey $NEXUS_API_KEY" -F "file=@AC43-9C.pdf;type=application/pdf" http://localhost:8000/v1/documents
 ```
 ```bash
-curl -H "Authorization: ApiKey $KEY" -F "file=@AC_43-9D.pdf;type=application/pdf" http://localhost:8000/v1/documents
+curl -H "Authorization: ApiKey $NEXUS_API_KEY" -F "file=@AC_43-9D.pdf;type=application/pdf" http://localhost:8000/v1/documents
 ```
 
 5. Wait until both say `used for answers`:
@@ -44,7 +41,7 @@ docker compose exec api python -m app.cli list-documents --tenant demo
 
 ```bash
 ask() {
-  curl -sS -H "Authorization: ApiKey $KEY" -H "Content-Type: application/json" -d "{\"question\": \"$1\"}" http://localhost:8000/v1/query |
+  curl -sS -H "Authorization: ApiKey $NEXUS_API_KEY" -H "Content-Type: application/json" -d "{\"question\": \"$1\"}" http://localhost:8000/v1/query |
     docker compose exec -T api python -c 'import json, sys
 r = json.load(sys.stdin)
 print("\n" + r.get("answer", str(r.get("code")) + ": " + str(r.get("detail"))))
