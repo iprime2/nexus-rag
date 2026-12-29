@@ -166,3 +166,11 @@ A demo is a story, not a tour of the features: a technician with a problem, an a
 | 4 to 5 | What isn't built, and the next step | You say it before they find it |
 
 **Prepare for failure.** Start everything and upload before the meeting. Save one good run beforehand. If something breaks, say what you see, show the saved run, go on. Never repair in front of the customer.
+
+### Check-question results (honest record)
+| # | Question | Result |
+|---|---|---|
+| Q44 | Score, stop rule or not usable: a) "the technicians like it", b) 9 of 10 answers right, checked by Quality, c) an answer relies on a cancelled guide | b ✅ score, c ✅ stop rule. a ❌ said score; it is not usable as it stands, because nobody can measure "like" |
+| Q45 | The internet dies during a demo on a laptop: a) a question, b) an upload | a) mostly ✅: no answer without OpenAI and the model. Added: it already fails one step earlier, because the question itself must become a vector. b) ✅ the file is saved, waits at the embedding step, is tried again with growing waits, and finishes when the internet is back |
+
+**Two calls leave the laptop for one question:** OpenAI turns the question into a vector, then Gemini writes the answer. Without the first one, Qdrant can't be searched, although it runs on the same laptop. So the user sees an error (`503`), not passages.
