@@ -4,10 +4,10 @@ For the team that runs NexusRAG at SkyBridge Regional (our [fictional customer](
 
 Not running yet? Start with the [README](../README.md#try-it).
 
-**All commands are typed in the project folder.** `skybridge` is the short name of the customer. In the `curl` commands, `$KEY` is an API key; this puts it into the window without showing it:
+**All commands are typed in the project folder.** `skybridge` is the short name of the customer. The commands use an API key from `NEXUS_API_KEY`. To put a key there without showing it: run this, press Enter, **then** paste the key (nothing appears) and press Enter again.
 
 ```bash
-read -rs KEY
+read -rs NEXUS_API_KEY && export NEXUS_API_KEY
 ```
 
 ## Every morning, two minutes
@@ -32,12 +32,12 @@ The key is shown **once**. Give every person or program its own key, with a name
 
 **It worked when** this answers with `"tenant_slug":"skybridge"`:
 ```bash
-curl -H "Authorization: ApiKey $KEY" http://localhost:8000/v1/me
+curl -H "Authorization: ApiKey $NEXUS_API_KEY" http://localhost:8000/v1/me
 ```
 
 ### A new guide
 ```bash
-curl -H "Authorization: ApiKey $KEY" -F "file=@AC_43-9D.pdf;type=application/pdf" http://localhost:8000/v1/documents
+curl -H "Authorization: ApiKey $NEXUS_API_KEY" -F "file=@AC_43-9D.pdf;type=application/pdf" http://localhost:8000/v1/documents
 ```
 **It worked when** the guide is listed as `used for answers`. A small guide needs a few seconds, a very long one some minutes.
 ```bash
@@ -47,9 +47,9 @@ Only PDF with text, and TXT. Keep the original file: it is your backup.
 
 ### Asking a question
 ```bash
-curl -H "Authorization: ApiKey $KEY" -H "Content-Type: application/json" -d '{"question": "How long do I keep the records of a transponder test?"}' http://localhost:8000/v1/query
+python3 scripts/ask.py "How long do I keep the records of a transponder test?"
 ```
-**It worked when** the reply has an `answer`, and `citations` with the title and the pages. `"insufficient_evidence": true` means: the guides don't answer it, and it says so instead of guessing.
+**It worked when** you see `ANSWER`, and under `SOURCES` the title and the pages. `Status: not enough information` means: the guides don't answer it, and it says so instead of guessing.
 
 ### A guide was replaced by a new one
 **The order matters.** If you cancel first, nobody gets an answer until the new guide is ready.
@@ -91,7 +91,7 @@ Look at the list first.
 
 The reason, with the job's `id` from the upload:
 ```bash
-curl -H "Authorization: ApiKey $KEY" http://localhost:8000/v1/jobs/<job id>
+curl -H "Authorization: ApiKey $NEXUS_API_KEY" http://localhost:8000/v1/jobs/<job id>
 ```
 `SERVICE_PROBLEM` means: not the file's fault. **Don't upload it again.** It is saved and is tried again by itself for up to six hours.
 

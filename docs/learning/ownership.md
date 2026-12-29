@@ -145,6 +145,7 @@ _Baseline set 2026-11-25 (mentor review): 32 modules, 0 owner-written. Owner con
 | [Handover page](../handover.md) | What an operator sees, does, and how they know that it worked; limits; pilot plan with two scores and a stop rule | l3-8 (S2) | Claude (text and rehearsal) | **decisions** HD1 A, HD3 A (2026-12-29, as recommended); approved the spec | answers given for R22-R24 and D22-D24 (2026-12-29); to practise |
 | [Demo script](../demo-script.md) and [saved run](../demo-saved-run.md) | Five minutes with two real guides; what to do when it fails | l3-8 (S3) | Claude (text and technical rehearsal); owner's rehearsal open | **decision** HD4 A (2026-12-29, as recommended); approved the spec | answers given for R22-R24 and D22-D24 (2026-12-29); to practise |
 | `log_answer_failure`, `AnswerError.reason` | The operator's log says why an answer failed; the customer sees only the code | l3-8 | Claude | **decision** "Add the log line" (2026-12-29, as recommended) | answer given for D22 (2026-12-29); to practise |
+| `scripts/ask.py` | One question from the terminal, a structured answer; the key comes from the environment | after l3-8 | Claude | **asked for it** and set the behaviour (2026-12-29): question as argument, key from the environment, structured answer | not yet |
 
 ## Scripts and datasets
 
