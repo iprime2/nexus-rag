@@ -213,3 +213,13 @@ The order of the questions matters. Asking "did the newest version fail?" first 
 **The log line `answer.failed`.** During the rehearsal the answer model failed, and the log didn't say why. The cause was known inside the program and got lost on the way out. Now the error carries two texts: `message` for the person who asked ("The answer model failed."), and `reason` for the operator ("gemini (…): The model API answered HTTP 429."). A question that breaks the rules (code 422) isn't logged as a failure, because nothing of ours failed.
 
 **The rehearsal took the commands out of the page itself,** from an empty start, once with and once without internet. So the page was tested, and not my memory of it.
+
+## Review questions (l3-8)
+
+Full answers were given on 2026-12-29; to practise.
+
+| # | Question | Answer |
+|---|---|---|
+| R22 | Version 1 is in use, version 2 failed. Which word does the list show? | *used for answers*. The code asks "is a finished version in use?" before "did the newest version fail?" |
+| R23 | The query asks for `limit` rows, and the note appears at `len(documents) == limit`. For how many guides is it false? | Exactly 50. "50 rows came back" can mean "50 exist" or "more exist". Asking for one row more tells the two apart. Tried for real with 49, 50 and 51 |
+| R24 | 27 answers given, 25 right; 9 of 36 answerable questions refused. Widen? | No. Right: 25 of 27 = 93%, reached. Refused: 9 of 36 = 25%, more than the allowed 20%, not reached. Both are needed. Look at the 9 refused questions first |
