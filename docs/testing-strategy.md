@@ -17,7 +17,7 @@
 | **API** (`tests/integration/api`) | FastAPI via `httpx.AsyncClient` (ASGI transport): auth, validation, error format, tenant isolation | Postgres, Redis, Qdrant, SeaweedFS; LLM and embeddings **faked** | Every PR |
 | **End-to-end** (`tests/e2e`) | Upload → worker → query through the running Compose stack | Full stack; fake or recorded providers by default, real providers behind a flag | Nightly / on demand |
 | **Failure / chaos** (`tests/e2e/failure`) | Kill workers, restart Redis, block Qdrant, inject provider 429s and 5xx | Full stack + `docker kill`/`pause`, a fault-injecting fake provider | On demand, before milestones |
-| **Load** (`tests/load`) | Batch ingestion (500 / 1,000 documents), concurrent queries (p50/p95/p99); step test and soak test (§6) | Full stack with a fake-LLM mode; Locust or k6 | Roadmap Phase 7 (11 – 31 Mar), recorded in `docs/benchmark-results.md` ([ADR-0015](adr/0015-roadmap-aligned-local-and-public-v1.md)) |
+| **Load** (`tests/load`) | Batch ingestion (500 / 1,000 documents), concurrent queries (p50/p95/p99); step test and soak test (§6) | Full stack with a fake-LLM mode; Locust or k6 | Roadmap Phase 7 (1 – 21 Mar), recorded in `docs/benchmark-results.md` ([ADR-0015](adr/0015-roadmap-aligned-local-and-public-v1.md)) |
 | **Evaluation** (`evaluation/`) | Retrieval and generation quality on the versioned dataset | Real providers (costs money, so it's run deliberately) | Full runs on demand from EV (Phase 3), stored as `evaluation_runs`; a **retrieval-only CI check** (recall@k, MRR) runs on every PR using question embeddings cached as fixtures, so a run costs no API calls ([ADR-0015](adr/0015-roadmap-aligned-local-and-public-v1.md)) |
 
 **Fakes over mocks for providers.** A `FakeEmbeddingProvider` returns deterministic vectors (seeded from a hash of the text) and can be configured to return 429s, 5xx or latency. A `FakeLLMProvider` streams scripted tokens. Tests exercise the real code paths and the real retry logic, not mocked-out call assertions.
@@ -61,7 +61,7 @@
 
 Coverage is reported, not targeted. A hard percentage gate encourages trivial tests. Instead, **every item in the matrices above has a named test**, and PRs touching ingestion or authorization must include or update failure and security tests.
 
-## 6. Load and soak testing (roadmap Phase 7, 11 – 31 Mar 2027)
+## 6. Load and soak testing (roadmap Phase 7, 1 – 21 Mar 2027)
 
 Decided in [ADR-0015](adr/0015-roadmap-aligned-local-and-public-v1.md). Runs against the deployed stack with a **fake-LLM mode** and an **app-side daily token budget**, so a long run can't produce a surprise provider bill.
 
