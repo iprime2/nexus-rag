@@ -115,3 +115,20 @@ b) Emptied test: **green**. The name still exists, and the guard never looks ins
 
 **D21: "Prometheus and a reranker are on your page, but not in the code."**
 "That page is the plan from before the first line of code, and its first lines say what is built and what isn't. We kept the plan because it shows how we decided. A reranker comes only if measuring shows that it helps. The README shows today's program, and a test compares its picture with what really runs."
+
+# Part 2: handover and demo (l3-8)
+
+## Lesson 4: a handover is for the day you're not there (2026-12-29)
+You ran the laundry for a year and now leave for good. Sara takes over. She can wash; what she can't know is what is only in your head.
+
+| Document | Reader | Question it answers |
+|---|---|---|
+| README | A stranger, for ten minutes | What is this, and how do I try it? |
+| Test summary | A customer who has doubts | What was checked, and what wasn't? |
+| **Handover** | The team that runs it from Monday | What do I do when …? |
+
+**The naive handover** explains how the code works. At nine on Monday nobody needs that. They need: "This happened. Do this. You'll know it worked when you see that."
+
+**Four parts:** the normal week (new customer, new guide, replaced guide, someone leaves), alarms (what you see, what you do, how you know it's fixed), limits (what it can't do, so nobody promises it), and names (who decides what).
+
+**Writing it finds gaps.** "Mark the old guide as cancelled" needs the document's number, and no command shows a customer's documents with their numbers. We knew the trick (upload the same file again, and the answer names it). A new team doesn't.
