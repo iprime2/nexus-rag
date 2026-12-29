@@ -3,7 +3,7 @@
 _Last updated: 2026-12-28_
 
 ## Current phase
-**Roadmap Phase 3: local v1 (16 Dec 2026 – 9 Jan 2027).** Mentor follow-up (PRs A–F), steps 2.1–2.2, W1, W2, H1, W3 and W4 are done. The plan now follows the owner's FDE Journey roadmap ([ADR-0015](adr/0015-roadmap-aligned-local-and-public-v1.md), accepted 2026-12-19): Phase 3 builds a **local v1** on Docker Compose with NexusRAG getting full time; later roadmap phases come back to NexusRAG for metrics (Phase 5), the **public v1** on AWS (Phase 6, by 2027-02-10) and load testing, failure drills and hybrid search (Phase 7). W5, EV, CG, SR and H2 are done too. Now: the local v1 (l3-7 diagrams and documents, l3-8 handover and demo).
+**Roadmap Phase 3: local v1 (16 – 30 Dec 2026).** Mentor follow-up (PRs A–F), steps 2.1–2.2, W1, W2, H1, W3 and W4 are done. The plan now follows the owner's FDE Journey roadmap ([ADR-0015](adr/0015-roadmap-aligned-local-and-public-v1.md), accepted 2026-12-19): Phase 3 builds a **local v1** on Docker Compose with NexusRAG getting full time; later roadmap phases come back to NexusRAG for metrics (Phase 5), the **public v1** on AWS (Phase 6, by 2027-01-31) and load testing, failure drills and hybrid search (Phase 7). W5, EV, CG, SR and H2 are done too. Now: the local v1 (l3-7 diagrams and documents, l3-8 handover and demo).
 
 ## Mentor review (2026-11-25) and follow-up plan
 A senior-FDE mentor reviewed the foundation. Strengths: typed config, structured logging, async DB + Alembic, API-key tenant auth, CAS state machine with fencing, CI, ADRs, docs. Problems, in priority order: (1) ownership gap: all code is AI-written; (2) no AI functionality yet; (3) no evaluation set; (4) no believable customer scenario or real dataset; (5) scope risk against the 15 Feb 2027 portfolio milestone (two more projects follow).
@@ -61,7 +61,7 @@ Build a thin end-to-end RAG path early (synchronous, driven from the CLI), so th
 
 Cut line: [ADR-0013](adr/0013-portfolio-v1-cut-line.md); dates revised by [ADR-0014](adr/0014-revised-v1-schedule.md); order and dates now set by [ADR-0015](adr/0015-roadmap-aligned-local-and-public-v1.md) (accepted 2026-12-19), aligned with the FDE Journey roadmap. Order (Phase 3, local v1): H1 (inline processing) → W3 → W4 → W5 with Langfuse tracing and SSE streaming → EV with a CI check → H2 Celery → Compose run, README, diagram, handover. Real answers and the eval baseline come before Celery because retrieval quality is the biggest unknown and the job state machine is already built and tested. Then: Phase 4 open-weight model comparison, Phase 5 Prometheus metrics, Phase 6 public v1 on AWS, Phase 7 load/soak tests, failure drills, H4 and alerts. H3 only if a customer corpus needs DOCX or HTML. **2027-02-15** stays the latest date for the public v1. No scale claims without Phase 7 numbers.
 
-### Phase 3: local v1 (by 2027-01-09)
+### Phase 3: local v1 (by 2026-12-30)
 
 | Step | What | Tracker item | Target |
 |---|---|---|---|
@@ -75,23 +75,22 @@ Cut line: [ADR-0013](adr/0013-portfolio-v1-cut-line.md); dates revised by [ADR-0
 | CG ✅ | Cancelled guides: `cancel-document` and `restore-document`; a cancelled document leaves the search ([spec](specs/cg-cancelled-guides.md)). Superseded answers without a cancelled source 1 of 4 → 4 of 4. Defended, merged in #47 | l3-5 (part 2) | done 2026-12-25 |
 | SR ✅ | Sentence recall: score search by the golden quote, not only by its page ([owner's spec](specs/sr-sentence-recall.md), S1 to S4 built in #48; review gate and defense done). 15 of 16 by page, 13 of 16 by sentence; the 3 misses are exactly the 3 weak answers | l3-5 (part 3) | Sat 2026-12-26 |
 | H2 ✅ | **Done 2026-12-28, merged in #51.** Started 2026-12-27: four lessons done, decisions H2-1 to H2-4 made, [spec](specs/h2-background-workers.md) approved. **All 6 slices built** (#51), review gate and defense done 2026-12-28 (R16–R18 given; D16 answered, D17 and D18 mostly given): the failure rules, the two work stages, Celery workers that run them, uploads that answer `202` with a job, the sweeper with the commands `dead-jobs` and `retry-job`, and everything in Docker Compose with crash tests. Celery: upload returns 202, workers run jobs through the existing state machine, a reconciler re-queues stuck jobs. Tests: worker killed mid-job (lease, fencing, no duplicate chunks), broker restart loses no job, poison document dead-lettered | l3-6 | Wed 2027-01-06 |
-| Local v1 🟡 | **l3-7 started 2026-12-28:** three lessons done, decisions LV1 to LV4 made, [spec](specs/local-v1.md) approved, all 4 slices built (#52), review gate and defense done (answers given): answers made with fake parts say so; new README with C4 picture, guarded by a test; [test summary](test-summary.md) by risk; built/planned notes on nine design pages; the README's steps tried from a fresh copy with real services (the owner's own run is open). One-command Docker Compose run, README (local results, real eval numbers), C4 container diagram, test summary; handover doc with a short adoption plan and a 5-minute demo script, on the local version | l3-7, l3-8 | Fri 2027-01-08 |
-| – | Buffer | – | Sat 2027-01-09 |
+| Local v1 🟡 | **l3-7 started 2026-12-28:** three lessons done, decisions LV1 to LV4 made, [spec](specs/local-v1.md) approved, all 4 slices built (#52), review gate and defense done (answers given): answers made with fake parts say so; new README with C4 picture, guarded by a test; [test summary](test-summary.md) by risk; built/planned notes on nine design pages; the README's steps tried from a fresh copy with real services (the owner's own run is open). One-command Docker Compose run, README (local results, real eval numbers), C4 container diagram, test summary; handover doc with a short adoption plan and a 5-minute demo script, on the local version | l3-7, l3-8 | Wed 2026-12-30 |
 | H3 | DOCX/HTML extractors, deep validation | – | only if a corpus needs it |
 
 ### After Phase 3
 | Roadmap phase | NexusRAG work |
 |---|---|
-| Phase 4 (10 – 20 Jan) | Swap an open-weight model in behind the same interface and compare quality, speed and cost |
-| Phase 5 (21 Jan – 3 Feb) | A Prometheus `/metrics` endpoint (HTTP latency and errors by route, jobs by state, queue depth and oldest-job age, OpenAI latency, 429s and tokens, Qdrant search latency); `request_id`, `tenant_id`, `job_id` on every log line, workers too |
-| Phase 6 (4 – 17 Feb) | **Public v1 by 2027-02-10**: AWS deploy over HTTPS (ECR + ECS), secrets, AWS budget alarm, CloudWatch, a one-page customer security note, 2-minute demo |
-| Phase 7 (11 – 31 Mar) | Load and soak test with a fake-LLM mode and an app-side daily token budget (step test to find the knee, soak at ~50% of it, 5 tenants with one noisy, 0 cross-tenant hits asserted by the load script, 1/2/4-worker scaling plot); live failure drills (duplicate upload, poison document, worker kill, broker restart, Qdrant down, OpenAI 429s); document deletion + tenant-isolation tests; H4 hybrid search + RRF as a measured experiment against the baseline (timeboxed); Grafana board + 4 alerts; a "what broke and how I fixed it" report |
+| Phase 4 (31 Dec – 10 Jan) | Swap an open-weight model in behind the same interface and compare quality, speed and cost |
+| Phase 5 (11 – 24 Jan) | A Prometheus `/metrics` endpoint (HTTP latency and errors by route, jobs by state, queue depth and oldest-job age, OpenAI latency, 429s and tokens, Qdrant search latency); `request_id`, `tenant_id`, `job_id` on every log line, workers too |
+| Phase 6 (25 Jan – 7 Feb) | **Public v1 by 2027-01-31**: AWS deploy over HTTPS (ECR + ECS), secrets, AWS budget alarm, CloudWatch, a one-page customer security note, 2-minute demo |
+| Phase 7 (1 – 21 Mar) | Load and soak test with a fake-LLM mode and an app-side daily token budget (step test to find the knee, soak at ~50% of it, 5 tenants with one noisy, 0 cross-tenant hits asserted by the load script, 1/2/4-worker scaling plot); live failure drills (duplicate upload, poison document, worker kill, broker restart, Qdrant down, OpenAI 429s); document deletion + tenant-isolation tests; H4 hybrid search + RRF as a measured experiment against the baseline (timeboxed); Grafana board + 4 alerts; a "what broke and how I fixed it" report |
 
 ### Checkpoints (ADR-0015)
 - **Every Sunday:** if more than one step behind, cut in this order: (1) the CI eval check becomes a manual run, (2) streaming moves to Phase 6, (3) docs shrink to the README. Never cut: cited answers, eval numbers, the local demo.
 - **2027-01-04:** W5 + EV done.
-- **2027-01-09:** local v1.
-- **2027-02-10:** public v1 (latest 2027-02-15).
+- **2026-12-30:** local v1.
+- **2027-01-31:** public v1 (latest 2027-02-15).
 
 - [ ] Learning notes: `docs/learning/02-ingestion-concepts.md` (steps 2.1–2.2, W1 complete; later steps as they land)
 

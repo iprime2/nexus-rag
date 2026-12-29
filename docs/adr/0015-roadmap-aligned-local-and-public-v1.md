@@ -34,6 +34,8 @@ Tracker items follow the FDE Journey tracker as renumbered on 2026-12-21 (W3 got
 
 Added on 2026-12-25 (owner's decision): l3-5 has three required parts: EV, **CG** (cancelled guides) and **SR** (recall by sentence). The baseline showed the need for both. No IDs or later dates change.
 
+Dates revised on 2026-12-29 (owner's decision): the work ran ahead of plan, so Phase 3 ends on **2026-12-30** instead of 2027-01-09, and every later phase moves 10 days earlier: Phase 4 31 Dec – 10 Jan, Phase 5 11 – 24 Jan, Phase 6 25 Jan – 7 Feb with the public v1 by **2027-01-31**, Phase 7 1 – 21 Mar. The dates elsewhere in this ADR are the original ones. The order, the scope and the latest date for the public v1 (2027-02-15) don't change.
+
 ### After Phase 3
 
 | Roadmap phase | NexusRAG work |

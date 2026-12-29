@@ -159,8 +159,8 @@ curl -H "Authorization: ApiKey $KEY" -H "Content-Type: application/json" -d '{"q
 
 | What | When |
 |---|---|
-| Metrics for monitoring | by 3 February 2027 |
-| Running on AWS over HTTPS | by 10 February 2027 |
+| Metrics for monitoring | by 24 January 2027 |
+| Running on AWS over HTTPS | by 31 January 2027 |
 | Load test. Until then we make no promise about many users or many documents | March 2027 |
 | Search by exact words next to search by meaning, if measuring shows that it helps | March 2027 |
 | Deleting a document | March 2027 |
