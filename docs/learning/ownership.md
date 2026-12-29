@@ -141,6 +141,7 @@ _Baseline set 2026-11-25 (mentor review): 32 modules, 0 owner-written. Owner con
 | `README.md`, `docs/development.md`, `tests/unit/test_documents.py` | Short README with proven claims only, C4 picture, and the test that guards names and links | Local v1 (S2) | Claude | **decisions** LV2 A, LV3 A (2026-12-28, as recommended); sorted claims into proven/planned (Q36) | answers given for R19-R21 and D19-D21 (2026-12-28); to practise |
 | `docs/test-summary.md`, "Built or planned?" notes on nine design pages | Tests by risk with a "not checked" column; old plans marked as plans | Local v1 (S3) | Claude | **decision** LV4 A (2026-12-28, as recommended) | answers given for R19-R21 and D19-D21 (2026-12-28); to practise |
 | README "Try it" and "If it doesn't work" | Tried from a fresh copy with real services | Local v1 (S4) | Claude (first run); owner's own run open | **decision** LV1 A (2026-12-28, as recommended) | answers given for R19-R21 and D19-D21 (2026-12-28); to practise |
+| `list_documents`, `list_api_keys` and their commands | Show an operator the numbers needed to cancel a guide or block a key | l3-8 (S1) | Claude | **decisions** HD2 A, HD5 A (2026-12-29, as recommended); approved the spec | not yet (review gate and defense open) |
 
 ## Scripts and datasets
 

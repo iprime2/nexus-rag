@@ -2,9 +2,11 @@
 
     uv run python -m app.cli create-tenant --slug acme --name "Acme Corp"
     uv run python -m app.cli create-api-key --tenant acme --name ci-uploader
+    uv run python -m app.cli list-api-keys --tenant acme
     uv run python -m app.cli revoke-api-key <key-id>
     uv run python -m app.cli extract path/to/file.pdf
     uv run python -m app.cli ingest path/to/file.pdf --tenant acme
+    uv run python -m app.cli list-documents --tenant acme
     uv run python -m app.cli cancel-document <document-id> --tenant acme
     uv run python -m app.cli restore-document <document-id> --tenant acme
     uv run python -m app.cli dead-jobs [--tenant acme]
@@ -43,6 +45,7 @@ from app.auth.service import (
     create_tenant,
     get_tenant_by_slug,
     issue_api_key,
+    list_api_keys,
     lookup_api_key,
     revoke_api_key,
 )
@@ -58,6 +61,7 @@ from app.generation.service import AnswerError, AnswerService, AnswerSettings
 from app.ingestion.cancellation import CancellationError, cancel_document, restore_document
 from app.ingestion.chunking import TiktokenCounter
 from app.ingestion.dead_letter import RetryResult, dead_jobs, retry_job
+from app.ingestion.documents import list_documents
 from app.ingestion.embedding import EmbeddingError, ProviderError
 from app.ingestion.embedding.factory import create_embedding_provider
 from app.ingestion.embedding.provider import EmbeddingProvider
@@ -82,6 +86,13 @@ from app.vectorstore.qdrant import QdrantVectorStore, create_client
 from app.worker.celery_app import CeleryJobQueue, create_celery
 
 
+def positive_int(text: str) -> int:
+    number = int(text)
+    if number < 1:
+        raise argparse.ArgumentTypeError("must be at least 1")
+    return number
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="python -m app.cli", description=__doc__.splitlines()[0])
     commands = parser.add_subparsers(dest="command", required=True)
@@ -93,6 +104,11 @@ def build_parser() -> argparse.ArgumentParser:
     key = commands.add_parser("create-api-key", help="issue an API key (printed once)")
     key.add_argument("--tenant", required=True, help="tenant slug")
     key.add_argument("--name", required=True, help="label, e.g. ci-uploader")
+
+    keys = commands.add_parser(
+        "list-api-keys", help="list a tenant's API keys: number, date, state, label"
+    )
+    keys.add_argument("--tenant", required=True, help="tenant slug")
 
     revoke = commands.add_parser("revoke-api-key", help="revoke an API key")
     revoke.add_argument("key_id", type=uuid.UUID)
@@ -107,6 +123,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     ingest.add_argument("path", type=Path)
     ingest.add_argument("--tenant", required=True, help="tenant slug")
+
+    listing = commands.add_parser(
+        "list-documents", help="list a tenant's documents: number, date, state, title"
+    )
+    listing.add_argument("--tenant", required=True, help="tenant slug")
+    listing.add_argument("--limit", type=positive_int, default=50, help="newest first (default 50)")
 
     cancel = commands.add_parser(
         "cancel-document", help="stop using a document for answers; its text and file are kept"
@@ -495,6 +517,37 @@ async def run_cancellation(
     return 0
 
 
+async def run_list_documents(session: AsyncSession, slug: str, limit: int) -> int:
+    tenant = await get_tenant_by_slug(session, slug)
+    if tenant is None:
+        print(f"error: no tenant {slug!r}", file=sys.stderr)
+        return 1
+    documents = await list_documents(session, tenant.id, limit + 1)  # one more: is there more?
+    for document in documents[:limit]:
+        print(
+            f"{document.id}  {document.created_at:%Y-%m-%d}  {document.state:<16}  {document.title}"
+        )
+    if not documents:
+        print("no documents")
+    elif len(documents) > limit:
+        print(f"only the newest {limit} are shown; use --limit for more")
+    return 0
+
+
+async def run_list_api_keys(session: AsyncSession, slug: str) -> int:
+    tenant = await get_tenant_by_slug(session, slug)
+    if tenant is None:
+        print(f"error: no tenant {slug!r}", file=sys.stderr)
+        return 1
+    keys = await list_api_keys(session, tenant.id)
+    for key in keys:
+        state = "revoked" if key.revoked_at else "active"
+        print(f"{key.id}  {key.created_at:%Y-%m-%d}  {state:<7}  {key.name}")
+    if not keys:
+        print("no api keys")
+    return 0
+
+
 async def run_dead_jobs(session: AsyncSession, slug: str | None, limit: int) -> int:
     tenant_id = None
     if slug is not None:
@@ -646,6 +699,10 @@ async def run(args: argparse.Namespace, settings: Settings) -> int:
                     await qdrant.close()
                 print_ingest_summary(result, indexed)
 
+            elif args.command == "list-documents":
+                return await run_list_documents(session, args.tenant, args.limit)
+            elif args.command == "list-api-keys":
+                return await run_list_api_keys(session, args.tenant)
             elif args.command in ("cancel-document", "restore-document"):
                 return await run_cancellation(session, settings, args)
             elif args.command == "dead-jobs":

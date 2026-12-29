@@ -1,7 +1,7 @@
 # Local v1 spec, part 2: handover and demo (l3-8)
 
-- **Status:** Waiting for the owner's approval (2026-12-29)
-- **Authorship:** the **owner chose** HD1 to HD4 (2026-12-29, all as Claude recommended). Claude wrote the lessons, the rules and this text. This is mostly documentation work, so it isn't on the list of core logic whose spec the owner writes
+- **Status:** Approved by the owner (2026-12-29)
+- **Authorship:** the **owner chose** HD1 to HD5 (2026-12-29, all as Claude recommended). Claude wrote the lessons, the rules and this text. This is mostly documentation work, so it isn't on the list of core logic whose spec the owner writes
 - **Lessons:** [07-local-v1-concepts.md](../learning/07-local-v1-concepts.md), lessons 4 to 6
 
 ## 1. Purpose
@@ -16,7 +16,7 @@ The team at SkyBridge (our fictional customer) can run NexusRAG from Monday with
 | HD2 | **A:** a command `list-documents`. Not B: describe the trick of uploading the same file again | A trick is forgotten when it matters |
 | HD3 | **A:** two scores and a stop rule. Not B: one score | A wrong answer and a refusal are different problems |
 | HD4 | **A:** a live demo with one saved run as a safety net. Not B: only a video | People can ask their own question |
-| HD5 | *Open, recommended:* **A:** also a command `list-api-keys`. Not B: "write the number down when you create the key" | Someone leaves, and nobody knows which key to block |
+| HD5 | **A:** also a command `list-api-keys`. Not B: "write the number down when you create the key" | Someone leaves, and nobody knows which key to block |
 
 ## 3. Rules
 **The two commands**

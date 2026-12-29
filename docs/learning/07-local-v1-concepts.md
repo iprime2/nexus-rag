@@ -174,3 +174,19 @@ A demo is a story, not a tour of the features: a technician with a problem, an a
 | Q45 | The internet dies during a demo on a laptop: a) a question, b) an upload | a) mostly ✅: no answer without OpenAI and the model. Added: it already fails one step earlier, because the question itself must become a vector. b) ✅ the file is saved, waits at the embedding step, is tried again with growing waits, and finishes when the internet is back |
 
 **Two calls leave the laptop for one question:** OpenAI turns the question into a vector, then Gemini writes the answer. Without the first one, Qdrant can't be searched, although it runs on the same laptop. So the user sees an error (`503`), not passages.
+
+## How the code works (l3-8)
+**S1, two lists for the operator.** `list-documents` and `list-api-keys` only read. The customer is part of the query itself, so another customer's rows are never loaded.
+
+**One word from three statuses.** The database knows a status for the document, for the version in use, and for the newest version. An operator wants one word:
+
+| Situation | Word |
+|---|---|
+| Cancelled by a person | cancelled |
+| A finished version is in use, even if a newer one is still processed or failed | used for answers |
+| No finished version, and the newest one failed | failed |
+| No finished version yet | not ready yet |
+
+The order of the questions matters. Asking "did the newest version fail?" first would call a guide *failed* while technicians still get answers from it.
+
+**A list that was cut must say so.** The query asks for one row more than it shows. If that row comes back, there is more. Without the note, an operator would believe that the guide doesn't exist.

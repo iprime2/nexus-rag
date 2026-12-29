@@ -2,7 +2,7 @@
 
 Sorted by risk: the worst thing that could happen comes first. The last column matters as much as the first ones.
 
-**Last full run: 2026-12-28, all passed:** 618 unit tests (no network, no database) and 234 integration tests (real PostgreSQL, Redis, Qdrant and object storage). GitHub runs both for every pull request, then starts the whole program and uploads one file: [latest runs](https://github.com/iprime2/nexus-rag/actions/workflows/ci.yml).
+**Last full run: 2026-12-29, all passed:** 618 unit tests (no network, no database) and 240 integration tests (real PostgreSQL, Redis, Qdrant and object storage). GitHub runs both for every pull request, then starts the whole program and uploads one file: [latest runs](https://github.com/iprime2/nexus-rag/actions/workflows/ci.yml).
 
 **These tests use a scripted model and made-up vectors.** They prove that the program behaves. How good real answers are is measured separately ([risk 4](#4-an-answer-is-wrong-or-invented)).
 
@@ -13,6 +13,7 @@ Sorted by risk: the worst thing that could happen comes first. The last column m
 | Search returns only the caller's passages | `test_tenant_b_never_gets_tenant_a_points`, `test_spec_1_tenant_b_never_gets_tenant_a_chunks` | Many customers at the same time, under load |
 | Answers use only the caller's documents | `test_a_tenant_gets_answers_only_from_its_own_documents`, `test_another_tenants_text_never_reaches_the_model` | |
 | If the search store returned a foreign passage, PostgreSQL's check would stop it | `test_reader_never_returns_another_tenants_row`, `test_each_failed_check_drops_the_chunk_and_is_counted` | |
+| The operator's lists show only the chosen customer, and never a key | `test_2_a_customer_sees_nothing_of_another`, `test_5_keys_are_listed_without_the_key` | |
 | Another customer's document or job looks like a missing one | `test_another_tenants_document_looks_exactly_like_a_missing_one`, `test_6_another_tenants_job_looks_exactly_like_a_missing_one` | |
 | The database refuses rows that mix two customers | `test_version_cannot_point_at_another_tenants_document`, `test_chunk_cannot_point_at_another_tenants_version` | |
 | Wrong and revoked keys are refused | `test_missing_malformed_or_unknown_keys_get_the_same_401`, `test_revoked_key_is_rejected` | An attack by an outside security tester |
