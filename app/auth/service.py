@@ -5,6 +5,7 @@ caller can combine several operations into a single transaction.
 """
 
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 from sqlalchemy import select, update
@@ -61,6 +62,16 @@ async def revoke_api_key(session: AsyncSession, key_id: uuid.UUID) -> bool:
         .values(revoked_at=func.now())
     )
     return bool(result.rowcount)  # type: ignore[attr-defined]
+
+
+async def list_api_keys(session: AsyncSession, tenant_id: uuid.UUID) -> Sequence[ApiKey]:
+    """The tenant's keys, newest first, revoked ones too. The keys themselves are never stored."""
+    keys = await session.scalars(
+        select(ApiKey)
+        .where(ApiKey.tenant_id == tenant_id)
+        .order_by(ApiKey.created_at.desc(), ApiKey.id.desc())
+    )
+    return keys.all()
 
 
 async def lookup_api_key(session: AsyncSession, plaintext: str) -> KeyLookup | None:

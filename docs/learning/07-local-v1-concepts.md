@@ -115,3 +115,124 @@ b) Emptied test: **green**. The name still exists, and the guard never looks ins
 
 **D21: "Prometheus and a reranker are on your page, but not in the code."**
 "That page is the plan from before the first line of code, and its first lines say what is built and what isn't. We kept the plan because it shows how we decided. A reranker comes only if measuring shows that it helps. The README shows today's program, and a test compares its picture with what really runs."
+
+# Part 2: handover and demo (l3-8)
+
+## Lesson 4: a handover is for the day you're not there (2026-12-29)
+You ran the laundry for a year and now leave for good. Sara takes over. She can wash; what she can't know is what is only in your head.
+
+| Document | Reader | Question it answers |
+|---|---|---|
+| README | A stranger, for ten minutes | What is this, and how do I try it? |
+| Test summary | A customer who has doubts | What was checked, and what wasn't? |
+| **Handover** | The team that runs it from Monday | What do I do when …? |
+
+**The naive handover** explains how the code works. At nine on Monday nobody needs that. They need: "This happened. Do this. You'll know it worked when you see that."
+
+**Four parts:** the normal week (new customer, new guide, replaced guide, someone leaves), alarms (what you see, what you do, how you know it's fixed), limits (what it can't do, so nobody promises it), and names (who decides what).
+
+**Writing it finds gaps.** "Mark the old guide as cancelled" needs the document's number, and no command shows a customer's documents with their numbers. We knew the trick (upload the same file again, and the answer names it). A new team doesn't.
+
+### Check-question results (honest record)
+| # | Question | Result |
+|---|---|---|
+| Q42 | README, test summary or handover: a) OpenAI was down, upload again? b) tested with 500 users? c) what is it, can I try it? | ✅ all three: handover, test summary, README |
+| Q43 | A guide was replaced: upload the new one or cancel the old one first, and what goes wrong otherwise? | ✅ upload first, wait for `COMPLETED`, then cancel. What goes wrong otherwise was added in the feedback |
+
+**Why that order.** Cancel first, and for a while *no* guide answers: technicians get "not enough information". If the new file then fails, that lasts until somebody repairs it. Upload first, and for a few minutes both guides are searchable, so an answer can still cite the old one. That gap is short, and it ends when you cancel.
+
+## Lesson 5: the first weeks at a customer (2026-12-29)
+Nobody hands a new washing machine to 150 people on day one. An **adoption plan** goes from few to many, and each step has a rule for going on.
+
+| Step | Who | Question | Go on when |
+|---|---|---|---|
+| Prepare | Quality + us | Are the right guides in, and the old ones cancelled? | Quality has signed the list |
+| Pilot | 3 to 5 technicians | Is it right for *their* questions? | The agreed score is reached |
+| Widen | One station | Do people use it without help? | They still use it after two weeks |
+| Everyone | All | | |
+
+**The naive plan** is "install it, send an e-mail". Nobody owns the wrong answers, and after two of them nobody uses it.
+
+**Rules before results.** Agree on the numbers before the pilot starts. Afterwards everybody finds a reason why their number is good enough. A **stop rule** is different from a score: it stops the rollout even if everything else is good.
+
+## Lesson 6: a 5-minute demo that survives a failure (2026-12-29)
+A demo is a story, not a tour of the features: a technician with a problem, an answer with its page, and an honest "I don't know".
+
+| Minute | Show | Why |
+|---|---|---|
+| 0 to 1 | The problem: many guides, one of them cancelled | The listener must want the answer |
+| 1 to 3 | A question; open the cited page next to the answer | Trust comes from the page, not from the text |
+| 3 to 4 | A question the guides can't answer | A refusal is a feature |
+| 4 to 5 | What isn't built, and the next step | You say it before they find it |
+
+**Prepare for failure.** Start everything and upload before the meeting. Save one good run beforehand. If something breaks, say what you see, show the saved run, go on. Never repair in front of the customer.
+
+### Check-question results (honest record)
+| # | Question | Result |
+|---|---|---|
+| Q44 | Score, stop rule or not usable: a) "the technicians like it", b) 9 of 10 answers right, checked by Quality, c) an answer relies on a cancelled guide | b ✅ score, c ✅ stop rule. a ❌ said score; it is not usable as it stands, because nobody can measure "like" |
+| Q45 | The internet dies during a demo on a laptop: a) a question, b) an upload | a) mostly ✅: no answer without OpenAI and the model. Added: it already fails one step earlier, because the question itself must become a vector. b) ✅ the file is saved, waits at the embedding step, is tried again with growing waits, and finishes when the internet is back |
+
+**Two calls leave the laptop for one question:** OpenAI turns the question into a vector, then Gemini writes the answer. Without the first one, Qdrant can't be searched, although it runs on the same laptop. So the user sees an error (`503`), not passages.
+
+## How the code works (l3-8)
+**S1, two lists for the operator.** `list-documents` and `list-api-keys` only read. The customer is part of the query itself, so another customer's rows are never loaded.
+
+**One word from three statuses.** The database knows a status for the document, for the version in use, and for the newest version. An operator wants one word:
+
+| Situation | Word |
+|---|---|
+| Cancelled by a person | cancelled |
+| A finished version is in use, even if a newer one is still processed or failed | used for answers |
+| No finished version, and the newest one failed | failed |
+| No finished version yet | not ready yet |
+
+The order of the questions matters. Asking "did the newest version fail?" first would call a guide *failed* while technicians still get answers from it.
+
+**A list that was cut must say so.** The query asks for one row more than it shows. If that row comes back, there is more. Without the note, an operator would believe that the guide doesn't exist.
+
+**S2, the handover page.** Every situation that can be caused here was done once with real services (2026-12-29), exactly as written. Not tried: a key that OpenAI refuses, an unpaid account, an outage of more than six hours, going back to an older version, and the steps for people ("an answer is wrong", the pilot). That found four mistakes that reading didn't:
+
+| The page said | What really happened | Now |
+|---|---|---|
+| A crashing program shows `Restarting` | It mostly shows `Up Less than a second` | "its `Up` time is only some seconds every time you look" |
+| Nothing about `EMBEDDING_FAILED` | A wrong model name in `.env` gives exactly this code | In the table, with what to do |
+| "Ask a question" without showing how | An operator would have to search in the README | The command is on the page |
+| Nothing about the other commands after the emergency stop | They run inside the API container, so they stop too | It says so |
+
+**A runbook that nobody has followed is a guess.** Instructions need a test just like code: do them once, exactly as written.
+
+**What the replaced guide showed:** while both guides were in use, a real answer cited AC 43-9D **and** the old AC 43-9C. After the cancel, only the new one. That's why the page says "upload, wait, cancel", and that answers can use both in between.
+
+**S3, the demo.** One question carries it. Asked while the replaced guide is still in use, the answer is *only in the airframe record*, with a correct source (AC 43-9C, page 7). After the cancel it is *either way* (AC 43-9D, page 8).
+
+**A citation proves where an answer comes from, not that the source is still valid.** Validity is a separate piece of knowledge that a person has to enter. That is why `cancel-document` exists.
+
+**A demo question must work every time.** Each candidate was asked three times. That also ran into Google's free plan: 15 questions a minute for everyone together, then `LLM_UNAVAILABLE`. For a pilot, that is a real limit.
+
+**The log line `answer.failed`.** During the rehearsal the answer model failed, and the log didn't say why. The cause was known inside the program and got lost on the way out. Now the error carries two texts: `message` for the person who asked ("The answer model failed."), and `reason` for the operator ("gemini (…): The model API answered HTTP 429."). A question that breaks the rules (code 422) isn't logged as a failure, because nothing of ours failed.
+
+**The rehearsal took the commands out of the page itself,** from an empty start, once with and once without internet. So the page was tested, and not my memory of it.
+
+## Review questions (l3-8)
+
+Full answers were given on 2026-12-29; to practise.
+
+| # | Question | Answer |
+|---|---|---|
+| R22 | Version 1 is in use, version 2 failed. Which word does the list show? | *used for answers*. The code asks "is a finished version in use?" before "did the newest version fail?" |
+| R23 | The query asks for `limit` rows, and the note appears at `len(documents) == limit`. For how many guides is it false? | Exactly 50. "50 rows came back" can mean "50 exist" or "more exist". Asking for one row more tells the two apart. Tried for real with 49, 50 and 51 |
+| R24 | 27 answers given, 25 right; 9 of 36 answerable questions refused. Widen? | No. Right: 25 of 27 = 93%, reached. Refused: 9 of 36 = 25%, more than the allowed 20%, not reached. Both are needed. Look at the 9 refused questions first |
+
+## Defense (l3-8)
+
+Full answers were given on 2026-12-29; to practise.
+
+**D22: `AnswerError(code, f"The answer model failed: {event.message}")`.**
+The customer sees "The answer model failed: The model API answered HTTP 429." They can't do anything with it, and it shows how we are built inside. The log falls back to the same text, so it no longer names the provider and the model, which the operator needs. Two readers need two texts. Tried for real: our test turns red.
+
+**D23: "It cites its sources and still gave an outdated rule. What is the citation worth?"**
+"It makes the answer checkable: you see the guide and the page, so you can notice that it is the 1998 guide. A chatbot without sources would give the same old rule, and nobody could tell. A citation proves where the answer comes from. It doesn't prove that the source is still valid. That is a decision by Quality, so there is a command for it, and after it the old guide isn't used any more."
+
+**D24: "Skip the pilot, 150 technicians on Monday."**
+"I'd start on Monday with three to five technicians instead. First, the answers: we measured 20 questions that we wrote ourselves, not yours. Second, running it: we never measured many users at once, there is no monitoring and no tested backup, and Google's free plan stops at 15 questions a minute. After 40 of your own questions, graded by Quality, we have two numbers and can decide about the first station."

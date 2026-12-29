@@ -20,7 +20,7 @@ from fastapi import APIRouter, Request, Response, status
 from app.api.dependencies.auth import CurrentTenant
 from app.api.dependencies.db import DbSession
 from app.api.dependencies.providers import CurrentAnswerService
-from app.api.errors import ApiError, answer_problem, problem
+from app.api.errors import ApiError, answer_problem, log_answer_failure, problem
 from app.api.schemas.query import (
     CitationsEvent,
     CitationView,
@@ -108,7 +108,7 @@ async def _events(
     except AnswerError as error:
         finished = True
         # The access log shows 200 for this request: this line is the failure's record.
-        log.warning("answer.stream_error", code=error.code)
+        log_answer_failure(error)
         yield encode_event("error", json.dumps(answer_problem(error)))
     except Exception:
         finished = True

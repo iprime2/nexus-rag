@@ -76,6 +76,12 @@ def problem_response(status: int, code: str, detail: str) -> JSONResponse:
     )
 
 
+def log_answer_failure(error: AnswerError) -> None:
+    """The operator's record of a failed answer; the caller only gets the code."""
+    if _ANSWER_STATUS.get(error.code) != 422:  # a wrong question is not our failure
+        log.warning("answer.failed", code=error.code, reason=error.reason or error.message)
+
+
 def answer_problem(error: AnswerError) -> dict[str, Any]:
     return problem(_ANSWER_STATUS.get(error.code, 500), error.code, error.message)
 
@@ -109,6 +115,7 @@ async def _too_many_jobs(request: Request, error: Exception) -> JSONResponse:
 
 async def _answer_error(request: Request, error: Exception) -> JSONResponse:
     assert isinstance(error, AnswerError)  # noqa: S101 - registered for AnswerError only
+    log_answer_failure(error)
     return problem_response(_ANSWER_STATUS.get(error.code, 500), error.code, error.message)
 
 
