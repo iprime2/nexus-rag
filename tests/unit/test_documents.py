@@ -8,6 +8,8 @@ from pathlib import Path
 
 import pytest
 
+from app.cli import build_parser
+
 ROOT = Path(__file__).parents[2]
 # In the picture, but not in docker-compose.yml: people and services outside NexusRAG.
 OUTSIDE = {"client", "openai", "llm", "langfuse"}
@@ -35,13 +37,33 @@ def test_the_picture_shows_exactly_the_running_programs() -> None:
     assert drawn() == programs | OUTSIDE
 
 
-@pytest.mark.parametrize("page", ["README.md", "docs/development.md", "docs/test-summary.md"])
+PAGES = ["README.md", "docs/development.md", "docs/test-summary.md", "docs/handover.md"]
+
+
+@pytest.mark.parametrize("page", PAGES)
 def test_links_to_files_work(page: str) -> None:
     text = (ROOT / page).read_text()
     links = [link.split("#")[0] for link in re.findall(r"\]\(([^)\s]+)\)", text)]
     files = [link for link in links if link and not link.startswith(("http", "mailto"))]
     assert files, "found no links: is the pattern wrong?"
     assert [f for f in files if not ((ROOT / page).parent / f).exists()] == []
+
+
+def headings(page: Path) -> set[str]:
+    """The names GitHub gives to a page's headings: lower case, no punctuation, hyphens."""
+    found = re.findall(r"^#+ (.+)$", page.read_text(), re.MULTILINE)
+    return {re.sub(r"[^\w\- ]", "", heading.lower()).replace(" ", "-") for heading in found}
+
+
+@pytest.mark.parametrize("page", PAGES)
+def test_links_to_headings_work(page: str) -> None:
+    here = ROOT / page
+    links = re.findall(r"\]\(([^)\s#]*)#([^)\s]+)\)", here.read_text())
+    local = [(file, name) for file, name in links if not file.startswith("http")]
+    missing = [
+        name for file, name in local if name not in headings(here.parent / file if file else here)
+    ]
+    assert missing == []
 
 
 def test_every_test_named_in_the_summary_exists() -> None:
@@ -70,3 +92,11 @@ def test_older_designs_say_what_is_built(page: str) -> None:
     top = (ROOT / "docs" / f"{page}.md").read_text()[:2500]
     assert "> **Built or planned?" in top
     assert "> **Built:**" in top and "> **Planned:**" in top
+
+
+@pytest.mark.parametrize("page", ["README.md", "docs/handover.md"])
+def test_every_command_on_the_page_exists(page: str) -> None:
+    used = set(re.findall(r"app\.cli ([a-z][a-z-]+)", (ROOT / page).read_text()))
+    help_text = build_parser().format_help()
+    assert "create-tenant" in used, "found no commands: is the pattern wrong?"
+    assert {command for command in used if f" {command} " not in help_text} == set()

@@ -190,3 +190,16 @@ A demo is a story, not a tour of the features: a technician with a problem, an a
 The order of the questions matters. Asking "did the newest version fail?" first would call a guide *failed* while technicians still get answers from it.
 
 **A list that was cut must say so.** The query asks for one row more than it shows. If that row comes back, there is more. Without the note, an operator would believe that the guide doesn't exist.
+
+**S2, the handover page.** Every situation was done once with real services (2026-12-29), exactly as written. That found four mistakes that reading didn't:
+
+| The page said | What really happened | Now |
+|---|---|---|
+| A crashing program shows `Restarting` | It mostly shows `Up Less than a second` | "its `Up` time is only some seconds every time you look" |
+| Nothing about `EMBEDDING_FAILED` | A wrong model name in `.env` gives exactly this code | In the table, with what to do |
+| "Ask a question" without showing how | An operator would have to search in the README | The command is on the page |
+| Nothing about the other commands after the emergency stop | They run inside the API container, so they stop too | It says so |
+
+**A runbook that nobody has followed is a guess.** Instructions need a test just like code: do them once, exactly as written.
+
+**What the replaced guide showed:** while both guides were in use, a real answer cited AC 43-9D **and** the old AC 43-9C. After the cancel, only the new one. That's why the page says "upload, wait, cancel", and that answers can use both in between.

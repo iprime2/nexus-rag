@@ -174,6 +174,7 @@ The plan and its reasons: [ADR-0015](docs/adr/0015-roadmap-aligned-local-and-pub
 
 | | |
 |---|---|
+| [Handover](docs/handover.md) | Running it day by day: what you see, what to do, what it can't do, and a plan for the first weeks |
 | [System design](docs/system-design.md) | Main decisions, failures, security |
 | [Decisions](docs/adr/) | One page per decision, with the alternatives |
 | [Background workers](docs/specs/h2-background-workers.md) | What happens when a worker, Redis or OpenAI fails |
