@@ -61,7 +61,7 @@
 
 Coverage is reported, not targeted. A hard percentage gate encourages trivial tests. Instead, **every item in the matrices above has a named test**, and PRs touching ingestion or authorization must include or update failure and security tests.
 
-## 6. Load and soak testing (roadmap Phase 7, 11 – 31 Mar 2027)
+## 6. Load and soak testing (roadmap Phase 7, 1 – 21 Mar 2027)
 
 Decided in [ADR-0015](adr/0015-roadmap-aligned-local-and-public-v1.md). Runs against the deployed stack with a **fake-LLM mode** and an **app-side daily token budget**, so a long run can't produce a surprise provider bill.
 
