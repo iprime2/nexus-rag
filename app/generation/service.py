@@ -52,12 +52,17 @@ TRUNCATED_STOP_REASONS = frozenset({"length", "max_tokens"})
 
 
 class AnswerError(Exception):
-    """A failed question, with a stable code the API maps to a status (S5)."""
+    """A failed question, with a stable code the API maps to a status (S5).
 
-    def __init__(self, code: str, message: str) -> None:
+    ``message`` is for the person who asked. ``reason`` is for the operator's log
+    only: which provider failed, and how.
+    """
+
+    def __init__(self, code: str, message: str, *, reason: str | None = None) -> None:
         super().__init__(f"{code}: {message}")
         self.code = code
         self.message = message
+        self.reason = reason
 
 
 @dataclass(frozen=True, slots=True)
@@ -150,7 +155,9 @@ class AnswerService:
                 ((_, vector),) = await self.embedder.embed([question])
             except EmbeddingProviderError as error:
                 code = "EMBEDDING_UNAVAILABLE" if error.retryable else "EMBEDDING_FAILED"
-                raise AnswerError(code, "The question could not be embedded.") from error
+                raise AnswerError(
+                    code, "The question could not be embedded.", reason=str(error)
+                ) from error
 
         with trace.step("search", "retriever", text_input=question) as step:
             try:
@@ -310,7 +317,8 @@ class AnswerService:
                         usage_report = event
                     elif isinstance(event, ProviderError):
                         code = "LLM_UNAVAILABLE" if event.retryable else "LLM_FAILED"
-                        raise AnswerError(code, "The answer model failed.")
+                        reason = f"{event.provider} ({event.model}): {event.message}"
+                        raise AnswerError(code, "The answer model failed.", reason=reason)
                     else:
                         completed = event
             if completed is None:

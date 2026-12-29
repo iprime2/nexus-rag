@@ -115,6 +115,10 @@ docker compose exec api python -m app.cli retry-job <job id>
 **It worked when** the guide is listed as `used for answers`.
 
 ### Questions end with an error
+The reply holds a code. The log holds the reason, for example `HTTP 429` (too many questions) or `HTTP 401` (key refused):
+```bash
+docker compose logs --since 1h api | grep answer.failed
+```
 
 | Code in the answer | Meaning | Do this |
 |---|---|---|

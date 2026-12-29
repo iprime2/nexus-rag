@@ -15,14 +15,23 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from httpx import ASGITransport, AsyncClient
 from pydantic import SecretStr
+from structlog.testing import capture_logs
 
 from app.cli import main as cli_main
 from app.core.config import Settings
+from app.ingestion.embedding import ProviderError as EmbeddingProviderError
 from app.ingestion.job_queue import JobSender
 from app.ingestion.job_runner import StageResult
 from app.llm.chain import ChainTimeouts, LLMClient
 from app.llm.fake import FakeLLM
-from app.llm.models import Completed, LLMEvent, LLMRequest, TextDelta, UsageReport
+from app.llm.models import (
+    Completed,
+    LLMEvent,
+    LLMRequest,
+    ProviderError,
+    TextDelta,
+    UsageReport,
+)
 from app.main import create_app
 from app.vectorstore.fake import InMemoryVectorStore
 from tests.integration.factories import WordCounter
@@ -145,6 +154,51 @@ async def test_a_streamed_answer_holds_no_connection_and_cites_the_document(
     assert uploaded.json()["document"]["id"] in response.text
     probe: PoolProbe = app.state.llm_client.providers[0]
     assert probe.checked_out == [0]  # the session's dependency is still open while streaming
+
+
+class RefusingEmbedder:
+    async def embed(self, texts: Sequence[str]) -> list[tuple[int, list[float]]]:
+        raise EmbeddingProviderError("Request failed with HTTP 404.", retryable=False, status=404)
+
+
+@pytest.mark.parametrize("accept", ["application/json", "text/event-stream"])
+async def test_a_failed_answer_leaves_its_reason_in_the_log_only(
+    client: AsyncClient, app: Any, session_factory: Factory, accept: str
+) -> None:
+    key = await new_key(session_factory)
+    await upload(client, key)
+    await app.state.line.work()
+    request = ask("How do I bleed the brakes?", key)
+    request["headers"]["Accept"] = accept
+    busy = ProviderError("The model API answered HTTP 429.", retryable=True, status=429)
+    app.state.llm_client = LLMClient([FakeLLM([busy], name="gemini", model="flash")], TIMEOUTS)
+
+    with capture_logs() as logs:
+        response = await client.post("/v1/query", **request)
+
+    (line,) = [log for log in logs if log["event"] == "answer.failed"]
+    assert (line["log_level"], line["code"]) == ("warning", "LLM_UNAVAILABLE")
+    assert line["reason"] == "gemini (flash): The model API answered HTTP 429."
+    assert "bleed" not in str(line)  # never the question
+    assert "LLM_UNAVAILABLE" in response.text
+    assert "429" not in response.text and "gemini" not in response.text  # ours to fix
+
+
+async def test_a_failed_search_vector_is_logged_and_a_wrong_question_is_not(
+    client: AsyncClient, app: Any, session_factory: Factory
+) -> None:
+    key = await new_key(session_factory)
+    app.state.embedding_provider = RefusingEmbedder()
+
+    with capture_logs() as logs:
+        failed = await client.post("/v1/query", **ask("How do I bleed the brakes?", key))
+        empty = await client.post("/v1/query", **ask("   ", key))
+
+    assert (failed.status_code, empty.status_code) == (502, 422)
+    (line,) = [log for log in logs if log["event"] == "answer.failed"]
+    assert line["code"] == "EMBEDDING_FAILED"
+    assert line["reason"] == "Request failed with HTTP 404."
+    assert "404" not in failed.text
 
 
 @pytest.mark.parametrize("authorization", [None, "ApiKey wrong", "Bearer x"])

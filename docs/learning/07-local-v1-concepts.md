@@ -210,4 +210,6 @@ The order of the questions matters. Asking "did the newest version fail?" first 
 
 **A demo question must work every time.** Each candidate was asked three times. That also ran into Google's free plan: 15 questions a minute for everyone together, then `LLM_UNAVAILABLE`. For a pilot, that is a real limit.
 
+**The log line `answer.failed`.** During the rehearsal the answer model failed, and the log didn't say why. The cause was known inside the program and got lost on the way out. Now the error carries two texts: `message` for the person who asked ("The answer model failed."), and `reason` for the operator ("gemini (…): The model API answered HTTP 429."). A question that breaks the rules (code 422) isn't logged as a failure, because nothing of ours failed.
+
 **The rehearsal took the commands out of the page itself,** from an empty start, once with and once without internet. So the page was tested, and not my memory of it.
