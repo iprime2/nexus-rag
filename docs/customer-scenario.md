@@ -42,7 +42,7 @@ The targets below are **requirements, not results**. What has been measured so f
 
 | | |
 |---|---|
-| **What** | FAA Advisory Circulars on maintenance (starter set of 5 in [`datasets/faa/manifest.csv`](../datasets/faa/manifest.csv)); FAA maintenance handbooks (FAA-H-8083-30/31/32) may be added later, as they are very large |
+| **What** | FAA Advisory Circulars on maintenance (starter set of 5 in [`datasets/faa/manifest.csv`](../backend/datasets/faa/manifest.csv)); FAA maintenance handbooks (FAA-H-8083-30/31/32) may be added later, as they are very large |
 | **Why these** | Real, long, technical PDFs with paragraph numbering, tables and revision history: the hard parts of enterprise RAG |
 | **Licence** | Works of the US federal government are not subject to copyright in the US (17 U.S.C. §105). *Owner to confirm:* check the FAA website's terms before publishing a demo that redistributes the files. The repository commits only URLs and checksums, never the PDFs. |
 | **Source** | FAA AC index (faa.gov → Regulations & Policies → Advisory Circulars). Older revisions may also be in the US DOT ROSA P archive. |

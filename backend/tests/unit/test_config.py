@@ -4,7 +4,7 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 from pydantic import SecretStr, ValidationError
 
-from app.core.config import Environment, Settings
+from app.core.config import ENV_FILE, Environment, Settings
 from app.ingestion.chunking import ChunkingSettings
 from app.ingestion.embedding import EmbeddingSettings
 from app.main import create_app
@@ -169,7 +169,7 @@ async def test_docs_can_be_disabled() -> None:
 
 def test_env_example_is_valid_and_complete() -> None:
     """.env.example must load cleanly and document every setting."""
-    example = Path(__file__).parents[2] / ".env.example"
+    example = Path(__file__).parents[3] / ".env.example"
 
     settings = Settings(_env_file=example)  # extra="forbid": unknown keys would fail
 
@@ -221,3 +221,10 @@ def test_a_lease_must_survive_a_missed_heartbeat() -> None:
     with pytest.raises(ValidationError, match="NEXUS_JOB_HEARTBEAT_SECONDS"):
         Settings(_env_file=None, job_lease_seconds=100, job_heartbeat_seconds=51)
     assert Settings(_env_file=None).jobs.lease_seconds == 300
+
+
+def test_env_file_is_the_one_docker_compose_reads() -> None:
+    """The code lives in backend/, the settings file next to docker-compose.yml."""
+    assert ENV_FILE.name == ".env"
+    assert (ENV_FILE.parent / "docker-compose.yml").is_file()
+    assert Settings.model_config["env_file"] == ENV_FILE

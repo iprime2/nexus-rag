@@ -2,7 +2,7 @@
 
 Sorted by risk: the worst thing that could happen comes first. The last column matters as much as the first ones.
 
-**Last full run: 2026-12-29, all passed:** 642 unit tests (no network, no database) and 243 integration tests (real PostgreSQL, Redis, Qdrant and object storage). GitHub runs both for every pull request, then starts the whole program and uploads one file: [latest runs](https://github.com/iprime2/nexus-rag/actions/workflows/ci.yml).
+**Last full run: 2026-12-29, all passed:** 643 unit tests (no network, no database) and 243 integration tests (real PostgreSQL, Redis, Qdrant and object storage). GitHub runs both for every pull request, then starts the whole program and uploads one file: [latest runs](https://github.com/iprime2/nexus-rag/actions/workflows/ci.yml).
 
 **These tests use a scripted model and made-up vectors.** They prove that the program behaves. How good real answers are is measured separately ([risk 4](#4-an-answer-is-wrong-or-invented)).
 
@@ -58,7 +58,7 @@ Sorted by risk: the worst thing that could happen comes first. The last column m
 | Search doesn't get worse unnoticed | `test_search_is_not_worse_than_the_saved_scores`, for every pull request | The answers: they aren't measured for every pull request |
 | Text in a document can't pretend to be one of our source labels | `test_source_tags_inside_text_are_neutralised` | Whether a document that gives orders ("ignore your rules") can mislead a real model |
 
-**Measured with real models, by hand:** 13 correct, 1 partly, 2 wrong, of 16 ([grades](../eval/reports/2026-12-25-cancelled-guides-out-grades.md)); the sentence with the answer found for 13 of 16 ([report](../eval/reports/2026-12-26-sentence-scores.md)). Two more tests ask a real model (`test_a_real_model_answers_from_the_right_source`, `test_a_real_model_admits_that_the_sources_do_not_say`). They cost money, so a person starts them.
+**Measured with real models, by hand:** 13 correct, 1 partly, 2 wrong, of 16 ([grades](../backend/eval/reports/2026-12-25-cancelled-guides-out-grades.md)); the sentence with the answer found for 13 of 16 ([report](../backend/eval/reports/2026-12-26-sentence-scores.md)). Two more tests ask a real model (`test_a_real_model_answers_from_the_right_source`, `test_a_real_model_admits_that_the_sources_do_not_say`). They cost money, so a person starts them.
 
 **Not checked:** ten questions kept aside for a final check, questions from real technicians, and other kinds of documents.
 

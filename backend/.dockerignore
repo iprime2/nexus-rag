@@ -1,6 +1,4 @@
 # Keep the build context small and never send secrets or local state to the builder.
-.git
-.github
 .venv
 **/__pycache__
 **/*.py[cod]
@@ -9,18 +7,15 @@
 .ruff_cache
 .coverage
 htmlcov
+data
 
 # Secrets and local config must never be baked into an image.
 .env
 .env.*
-!.env.example
 
 # Not needed at runtime.
-docs
+datasets
+eval
+scripts
 tests
-infrastructure
-*.md
-!README.md
-docker-compose.yml
 Dockerfile
-.pre-commit-config.yaml

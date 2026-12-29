@@ -1,4 +1,4 @@
-# Runs before every `git commit` (install once with: uv run pre-commit install).
+# Runs before every `git commit` (install once with: uv run --project backend pre-commit install).
 #
 # ruff and mypy run as *local* hooks through `uv run`. They then use exactly
 # the versions pinned in uv.lock, the same as CI and your editor, instead of
@@ -20,17 +20,17 @@ repos:
     hooks:
       - id: ruff-check
         name: ruff check
-        entry: uv run ruff check --fix
+        entry: uv run --project backend ruff check --fix
         language: system
-        types: [python]
+        files: ^backend/.*\.py$
       - id: ruff-format
         name: ruff format
-        entry: uv run ruff format
+        entry: uv run --project backend ruff format
         language: system
-        types: [python]
+        files: ^backend/.*\.py$
       - id: mypy
         name: mypy
-        entry: uv run mypy
+        entry: bash -c 'cd backend && uv run mypy'
         language: system
-        types: [python]
+        files: ^backend/.*\.py$
         pass_filenames: false

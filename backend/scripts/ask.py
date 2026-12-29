@@ -2,8 +2,8 @@
 """Ask NexusRAG one question and print a structured answer.
 
     export NEXUS_API_KEY=nxr_...
-    python3 scripts/ask.py "How long do I keep the records of a transponder test?"
-    python3 scripts/ask.py "..." --json
+    python3 backend/scripts/ask.py "How long do I keep the records of a transponder test?"
+    python3 backend/scripts/ask.py "..." --json
 
 The key comes only from the environment: as an argument it would end up in the shell's
 history. It doesn't belong in ``.env``: that file is for the program's own settings.

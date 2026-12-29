@@ -71,14 +71,14 @@ Measured in December 2026 with five FAA guides and 20 questions, on one machine,
 
 | Question | Result | Evidence |
 |---|---|---|
-| Is the answer right? | 13 correct, 1 partly, 2 wrong, of the 16 questions the guides can answer | [Grades](eval/reports/2026-12-25-cancelled-guides-out-grades.md) |
-| Does the search find the sentence with the answer? | 13 of 16, among the first five passages | [Report](eval/reports/2026-12-26-sentence-scores.md) |
-| Does the answer cite a page that holds the answer? | 14 of 14 given answers | [Report](eval/reports/2026-12-26-sentence-scores.md) |
-| Does it refuse when the documents don't know? | 4 of 4. It also refused 2 of the 16 it should have answered | [Report](eval/reports/2026-12-26-sentence-scores.md) |
-| Does it stay away from cancelled guides? | 4 of 4 answers about a replaced guide | [Report](eval/reports/2026-12-26-sentence-scores.md) |
-| How long does an answer take? | Half within 0.8 s, 95% within 1.4 s | [Report](eval/reports/2026-12-26-sentence-scores.md) |
-| Does a crash lose a file? | Not in our two tests: a worker killed in the middle of a job, and Redis losing 5 waiting jobs. All were finished | [Test](tests/integration/test_worker_crashes.py) |
-| Can customer B see customer A's documents? | Not in our tests of the search and of the answers | [Search test](tests/integration/test_qdrant_store.py), [answer test](tests/integration/test_query_api.py) |
+| Is the answer right? | 13 correct, 1 partly, 2 wrong, of the 16 questions the guides can answer | [Grades](backend/eval/reports/2026-12-25-cancelled-guides-out-grades.md) |
+| Does the search find the sentence with the answer? | 13 of 16, among the first five passages | [Report](backend/eval/reports/2026-12-26-sentence-scores.md) |
+| Does the answer cite a page that holds the answer? | 14 of 14 given answers | [Report](backend/eval/reports/2026-12-26-sentence-scores.md) |
+| Does it refuse when the documents don't know? | 4 of 4. It also refused 2 of the 16 it should have answered | [Report](backend/eval/reports/2026-12-26-sentence-scores.md) |
+| Does it stay away from cancelled guides? | 4 of 4 answers about a replaced guide | [Report](backend/eval/reports/2026-12-26-sentence-scores.md) |
+| How long does an answer take? | Half within 0.8 s, 95% within 1.4 s | [Report](backend/eval/reports/2026-12-26-sentence-scores.md) |
+| Does a crash lose a file? | Not in our two tests: a worker killed in the middle of a job, and Redis losing 5 waiting jobs. All were finished | [Test](backend/tests/integration/test_worker_crashes.py) |
+| Can customer B see customer A's documents? | Not in our tests of the search and of the answers | [Search test](backend/tests/integration/test_qdrant_store.py), [answer test](backend/tests/integration/test_query_api.py) |
 
 **Read these numbers with care.** The set is small. An AI model wrote the questions and proposed the grades, and a person checked both, so real questions can be harder. The settings were chosen with the same 20 questions; ten more are kept aside for a final check that hasn't been run.
 
@@ -133,7 +133,7 @@ curl -H "Authorization: ApiKey $NEXUS_API_KEY" http://localhost:8000/v1/jobs/<jo
 **6. Ask.**
 
 ```bash
-python3 scripts/ask.py "What must a maintenance record entry contain?"
+python3 backend/scripts/ask.py "What must a maintenance record entry contain?"
 ```
 
 You see the answer, its sources with the pages, and the details; `--json` prints the unchanged reply. All addresses are described at <http://localhost:8000/docs>.
@@ -153,6 +153,7 @@ You see the answer, its sources with the pages, and the details; `--json` prints
 
 | What | When |
 |---|---|
+| Admin panel in the browser: upload, cancel, see waiting files, ask ([decision](docs/adr/0017-admin-panel-backend-and-web-folders.md)) | next |
 | Metrics for monitoring | by 24 January 2027 |
 | Running on AWS over HTTPS | by 31 January 2027 |
 | Load test. Until then we make no promise about many users or many documents | March 2027 |

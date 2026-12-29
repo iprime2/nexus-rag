@@ -47,7 +47,7 @@ Only PDF with text, and TXT. Keep the original file: it is your backup.
 
 ### Asking a question
 ```bash
-python3 scripts/ask.py "How long do I keep the records of a transponder test?"
+python3 backend/scripts/ask.py "How long do I keep the records of a transponder test?"
 ```
 **It worked when** you see `ANSWER`, and under `SOURCES` the title and the pages. `Status: not enough information` means: the guides don't answer it, and it says so instead of guessing.
 

@@ -19,7 +19,7 @@ name: nexus-rag
 # Shared settings for every container built from our image (api, migrate and the
 # workers). `<<: *app-service` merges this block in.
 x-app-service: &app-service
-  build: .
+  build: ./backend
   image: nexus-rag:local
   env_file:
     - path: .env

@@ -4,6 +4,14 @@ How to run and check NexusRAG while changing it. To try it out, follow the [READ
 
 You need [uv](https://docs.astral.sh/uv/) (it installs the right Python version) and Docker with Compose 2.24 or newer.
 
+The repository has two parts: `backend/` (Python: API, workers, command line, tests) and `docs/`. The admin panel will go into `web/`. Docker commands work from any folder in the project; **`uv` commands need the `backend` folder:**
+
+```bash
+cd backend
+```
+
+Documents name code by its path inside `backend/`, for example `app/cli.py`.
+
 ## Set up
 
 ```bash
@@ -14,8 +22,10 @@ uv sync
 uv run pre-commit install
 ```
 
+The settings file stays next to `docker-compose.yml`, one level up:
+
 ```bash
-cp .env.example .env
+cp ../.env.example ../.env
 ```
 
 The example settings use fake vectors and a fake model: no key, no cost, and no useful answers.

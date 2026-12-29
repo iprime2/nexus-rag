@@ -131,7 +131,7 @@ flowchart LR
 
 ## 11. Reading the baseline (EV S4, 2026-12-24)
 
-Report: [2026-12-24-baseline.md](../../eval/reports/2026-12-24-baseline.md), 20 tuning questions, one run.
+Report: [2026-12-24-baseline.md](../../backend/eval/reports/2026-12-24-baseline.md), 20 tuning questions, one run.
 
 | Finding | Evidence | Possible fix (none chosen yet) |
 |---|---|---|

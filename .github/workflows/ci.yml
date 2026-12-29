@@ -3,7 +3,7 @@
 #   quality      lint, format, types, unit tests, dependency vulnerability scan
 #   integration  real Postgres/Redis/Qdrant/S3 via the same docker-compose.yml
 #                developers use, integration tests (they include the search
-#                check against eval/retrieval_floor.json), then a full-stack smoke test
+#                check against backend/eval/retrieval_floor.json), then a full-stack smoke test
 #                (build image → migrate → create bucket → API ready)
 #
 # Third-party actions are pinned to a full commit SHA (with the version in a
@@ -35,6 +35,9 @@ jobs:
     name: Lint, types, unit tests
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: backend
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -80,6 +83,7 @@ jobs:
           enable-cache: true
 
       - name: Install dependencies
+        working-directory: backend
         run: uv sync --locked
 
       - name: Configure local settings
@@ -90,6 +94,7 @@ jobs:
         run: docker compose up -d --wait --wait-timeout 180 postgres redis qdrant object-store
 
       - name: Integration tests
+        working-directory: backend
         env:
           NEXUS_POSTGRES_PASSWORD: nexus-local-only
         run: uv run pytest -m integration -v

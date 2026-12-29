@@ -22,5 +22,6 @@ Status values: `Proposed` → `Accepted` | `Rejected`; later `Superseded by ADR-
 | [0014](0014-revised-v1-schedule.md) | Revised portfolio v1 schedule after the W2–W5 slip | Accepted (order and dates superseded by 0015) |
 | [0015](0015-roadmap-aligned-local-and-public-v1.md) | Roadmap-aligned plan: local v1 in Phase 3, public v1 in Phase 6 | Accepted |
 | [0016](0016-openai-small-embedding-model.md) | `text-embedding-3-small` as the embedding model | Accepted |
+| [0017](0017-admin-panel-backend-and-web-folders.md) | An admin panel in `web/`, the Python code in `backend/` | Accepted |
 
 Template: [template.md](template.md).
