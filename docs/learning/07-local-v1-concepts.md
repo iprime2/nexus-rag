@@ -191,7 +191,7 @@ The order of the questions matters. Asking "did the newest version fail?" first 
 
 **A list that was cut must say so.** The query asks for one row more than it shows. If that row comes back, there is more. Without the note, an operator would believe that the guide doesn't exist.
 
-**S2, the handover page.** Every situation was done once with real services (2026-12-29), exactly as written. That found four mistakes that reading didn't:
+**S2, the handover page.** Every situation that can be caused here was done once with real services (2026-12-29), exactly as written. Not tried: a key that OpenAI refuses, an unpaid account, an outage of more than six hours, going back to an older version, and the steps for people ("an answer is wrong", the pilot). That found four mistakes that reading didn't:
 
 | The page said | What really happened | Now |
 |---|---|---|
@@ -203,3 +203,11 @@ The order of the questions matters. Asking "did the newest version fail?" first 
 **A runbook that nobody has followed is a guess.** Instructions need a test just like code: do them once, exactly as written.
 
 **What the replaced guide showed:** while both guides were in use, a real answer cited AC 43-9D **and** the old AC 43-9C. After the cancel, only the new one. That's why the page says "upload, wait, cancel", and that answers can use both in between.
+
+**S3, the demo.** One question carries it. Asked while the replaced guide is still in use, the answer is *only in the airframe record*, with a correct source (AC 43-9C, page 7). After the cancel it is *either way* (AC 43-9D, page 8).
+
+**A citation proves where an answer comes from, not that the source is still valid.** Validity is a separate piece of knowledge that a person has to enter. That is why `cancel-document` exists.
+
+**A demo question must work every time.** Each candidate was asked three times. That also ran into Google's free plan: 15 questions a minute for everyone together, then `LLM_UNAVAILABLE`. For a pilot, that is a real limit.
+
+**The rehearsal took the commands out of the page itself,** from an empty start, once with and once without internet. So the page was tested, and not my memory of it.

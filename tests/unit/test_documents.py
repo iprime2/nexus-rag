@@ -37,7 +37,14 @@ def test_the_picture_shows_exactly_the_running_programs() -> None:
     assert drawn() == programs | OUTSIDE
 
 
-PAGES = ["README.md", "docs/development.md", "docs/test-summary.md", "docs/handover.md"]
+PAGES = [
+    "README.md",
+    "docs/development.md",
+    "docs/test-summary.md",
+    "docs/handover.md",
+    "docs/demo-script.md",
+    "docs/demo-saved-run.md",
+]
 
 
 @pytest.mark.parametrize("page", PAGES)
@@ -94,7 +101,7 @@ def test_older_designs_say_what_is_built(page: str) -> None:
     assert "> **Built:**" in top and "> **Planned:**" in top
 
 
-@pytest.mark.parametrize("page", ["README.md", "docs/handover.md"])
+@pytest.mark.parametrize("page", ["README.md", "docs/handover.md", "docs/demo-script.md"])
 def test_every_command_on_the_page_exists(page: str) -> None:
     used = set(re.findall(r"app\.cli ([a-z][a-z-]+)", (ROOT / page).read_text()))
     help_text = build_parser().format_help()

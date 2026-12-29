@@ -119,7 +119,7 @@ docker compose exec api python -m app.cli retry-job <job id>
 | Code in the answer | Meaning | Do this |
 |---|---|---|
 | `EMBEDDING_UNAVAILABLE` | OpenAI can't be reached | Check the internet, then OpenAI's status page. It works again by itself |
-| `LLM_UNAVAILABLE` | The answer model can't be reached | The same, for Google |
+| `LLM_UNAVAILABLE` | The answer model can't be reached, or too many questions were asked in one minute | Wait a minute. Google's free plan allows 15 questions a minute **for everyone together**. If it stays: internet, then Google's status page |
 | `VECTOR_STORE_UNAVAILABLE` | Our search is down | [A program is down](#a-program-is-down) |
 | `EMBEDDING_FAILED`, `LLM_FAILED` | It was reached, but refused or failed. Often a wrong key or model name | If it happens every time: correct `.env`, then [restart](#after-a-change-in-env) |
 | `…_NOT_CONFIGURED` | A line is missing in `.env`; the message names it | Correct it, then [restart](#after-a-change-in-env) |
@@ -182,6 +182,7 @@ Please promise none of this to anybody.
 | Monitoring and alarms | The look in the morning |
 | Permissions inside a company | Every key sees **all** guides of its customer. Don't upload salaries or contracts |
 | Deleting a guide | Cancelled guides aren't used for answers, but their text and file stay stored |
+| Privacy on Google's **free** plan | Google may use the texts to improve its products, and people may read them ([terms](https://ai.google.dev/gemini-api/terms)). Use a paid plan before a real company's guides or questions go in |
 | Numbers for many users at once | It was never measured |
 
 What was tested, and what wasn't: [test summary](test-summary.md). When the missing parts are planned: [README](../README.md#not-built-yet).
@@ -200,7 +201,7 @@ What was tested, and what wasn't: [test summary](test-summary.md). When the miss
 
 | Step | Who | What | Go on when |
 |---|---|---|---|
-| **1. Prepare** | Quality and we | Choose the guides, upload them, cancel the old ones | Quality has checked `list-documents` line by line |
+| **1. Prepare** | Quality and we | Agree that text goes to OpenAI and Google; a paid Google plan. Choose the guides, upload them, cancel the old ones | Quality has checked `list-documents` line by line |
 | **2. Pilot** | 3 to 5 technicians | They ask their own questions, and open the cited page every time | The two scores below are reached |
 | **3. Widen** | One line station | The same, without our help | It is still used after two weeks |
 | **4. Everyone** | All stations | | |
