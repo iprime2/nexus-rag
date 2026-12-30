@@ -1,6 +1,6 @@
 # Login and rights spec (admin panel, step WA-b)
 
-- **Status:** Proposed (2026-12-29). Waits for the owner's approval of this text and of LG1 to LG4
+- **Status:** Approved by the owner with LG1 to LG4 as recommended (2026-12-30). S1 is built
 - **Authorship:** the **owner chose** WA1 to WA6 ([ADR-0017](../adr/0017-admin-panel-backend-and-web-folders.md)) and answers 1, 3, 4 and 5 below, all as Claude recommended. **Answer 2 (who may do what) and the three test cases were given by Claude** at the owner's request
 - **Lessons:** [08-admin-panel-concepts.md](../learning/08-admin-panel-concepts.md)
 
@@ -16,15 +16,15 @@ A person logs in with email and password, and the API knows who it is and what t
 | 1 | Roles | Two: `admin` and `member` |
 | 2 | Who may do what | The table in section 3 |
 | 3 | Companies per person | One |
-| 4 | Automatic logout | First answer: after 8 hours without activity. **LG1 proposes a correction** |
+| 4 | Automatic logout | First answer: after 8 hours without activity. **Corrected by LG1:** 8 hours after login, an admin also after 30 minutes without activity |
 | 5 | Many wrong passwords | A pause of 15 minutes after 5 tries |
 
-**Open decisions**
+**Decisions** (chosen by the owner on 2026-12-30, all as recommended)
 
 | # | Decision | Recommendation | Why |
 |---|---|---|---|
 | LG1 | Automatic logout | **Everyone 8 hours after login; an admin also after 30 minutes without activity** | Hangar computers are shared. OWASP names 15 to 30 minutes without activity and 4 to 8 hours in total. A member can only read and ask, so one login per shift is fine |
-| LG2 | Password rule | **At least 15 characters, no rule about digits or symbols, not a word from a small list** | NIST asks for 15 when the password is the only proof. "Summer2026!" follows the old rules and is easy to guess |
+| LG2 | Password rule | **At least 15 characters, no rule about digits or symbols, not built from easy words** | NIST asks for 15 when the password is the only proof. "Summer2026!" follows the old rules and is easy to guess |
 | LG3 | Remember who did what | **Yes, a table for upload, cancel, restore and retry** | "Who cancelled this guide?" is the reason for WA3 |
 | LG4 | How to build it | **Two pull requests:** first login, then rights and the new addresses | Each can be reviewed and defended on its own |
 
@@ -108,7 +108,7 @@ And:
 
 ## 7. Known limits
 - Someone who knows an admin's email can pause their login again and again. `set-password` ends the pause. A limit per network address comes with the public version (Phase 6).
-- The small list of forbidden words isn't a full list of leaked passwords, which NIST asks for.
+- The rule against easy words (after removing them, 10 characters must remain) isn't a full list of leaked passwords, which NIST asks for.
 - No second factor. Before a real customer uses it on the internet, admins should have one.
 
 **Sources:** [NIST SP 800-63B-4](https://pages.nist.gov/800-63-4/sp800-63b/authenticators), OWASP on [password storage](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html) and [sessions](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html), read as search summaries on 2026-12-29.

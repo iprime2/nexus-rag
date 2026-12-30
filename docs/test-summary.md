@@ -2,7 +2,7 @@
 
 Sorted by risk: the worst thing that could happen comes first. The last column matters as much as the first ones.
 
-**Last full run: 2026-12-29, all passed:** 643 unit tests (no network, no database) and 243 integration tests (real PostgreSQL, Redis, Qdrant and object storage). GitHub runs both for every pull request, then starts the whole program and uploads one file: [latest runs](https://github.com/iprime2/nexus-rag/actions/workflows/ci.yml).
+**Last full run: 2026-12-30, all passed:** 662 unit tests (no network, no database) and 259 integration tests (real PostgreSQL, Redis, Qdrant and object storage). GitHub runs both for every pull request, then starts the whole program and uploads one file: [latest runs](https://github.com/iprime2/nexus-rag/actions/workflows/ci.yml).
 
 **These tests use a scripted model and made-up vectors.** They prove that the program behaves. How good real answers are is measured separately ([risk 4](#4-an-answer-is-wrong-or-invented)).
 

@@ -85,7 +85,7 @@ Cut line: [ADR-0013](adr/0013-portfolio-v1-cut-line.md); dates revised by [ADR-0
 | Step | What | State |
 |---|---|---|
 | WA-a | Python code moves to `backend/`, no new behaviour | ✅ 2026-12-29 (#57) |
-| WA-b | Users, login, and the missing API addresses (list, cancel, restore, jobs, retry) | [spec](specs/login-and-rights.md) proposed, waits for approval |
+| WA-b | Users, login, and the missing API addresses (list, cancel, restore, jobs, retry) | [spec](specs/login-and-rights.md) approved 2026-12-30. S1 (people, password hash, commands) built; next S2 (login and logout) |
 | WA-c | The panel in `web/` (Vite, React, TypeScript) | after WA-b |
 | later | A chatbot for normal users | not planned yet |
 
