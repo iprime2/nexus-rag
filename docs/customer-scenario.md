@@ -75,7 +75,17 @@ This downloads into `data/raw/faa/` (gitignored), rejects anything that isn't a 
    uv run python -m scripts.fetch_faa_dataset --offline --pin
    ```
 
-**Open question for the owner:** AC 43-9D also has an "editorial update" PDF on faa.gov. Which file does the AC index mark as current? It's a good real example of why checksums are pinned.
+**Status of the guides, checked on 2026-12-31** from the FAA's own pages, read as search results (the site blocks scripts):
+
+| Guide | FAA status |
+|---|---|
+| [AC 43.13-1B with Change 1](https://www.faa.gov/regulations_policies/advisory_circulars/index.cfm/go/document.information/documentid/99861) | active |
+| [AC 43-9D](https://www.faa.gov/regulations_policies/advisory_circulars/index.cfm/go/document.information/documentID/1044416) | active since 2025-09-22 |
+| [AC 43-9C](https://www.faa.gov/regulations_policies/advisory_circulars/index.cfm/go/document.information/documentid/22587) | cancelled by AC 43-9D |
+| [AC 120-16G](https://www.faa.gov/regulations_policies/advisory_circulars/index.cfm/go/document.information/documentID/1028859) | active |
+| AC 120-16E with Change 1 | cancelled (concluded, its own page wasn't among the results): the later 120-16F was [cancelled by 120-16G](https://www.faa.gov/regulations_policies/advisory_circulars/index.cfm/go/document.information/documentid/1020485) |
+
+**Still open:** AC 43-9D also has an [editorial update](https://www.faa.gov/documentLibrary/media/Advisory_Circular/AC_43-9D_Ed_Upd.pdf), marked "Updated: 4/30/26". Our file is the first edition. Only a look at the AC 43-9D page in a browser shows which file the FAA offers today. It's a good real example of why checksums are pinned.
 
 ## Out of scope for the scenario
 
