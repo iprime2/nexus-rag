@@ -26,7 +26,7 @@ ANSWERED: dict[str, Any] = {
     "degraded": [],
     "timings_ms": {"total": 1624},
 }
-REFUSED = ANSWERED | {
+REFUSED: dict[str, Any] = ANSWERED | {
     "answer": "The available documents don't contain enough information to answer this question.",
     "insufficient_evidence": True,
     "citations": [],

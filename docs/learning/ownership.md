@@ -43,6 +43,7 @@ _Baseline set 2026-11-25 (mentor review): 32 modules, 0 owner-written. Owner con
 |---|---|---|---|---|---|
 | `auth/api_keys.py` | Key format, SHA-256 hashing, header parsing | #10 (2.1) | Claude | — | not yet |
 | `auth/service.py` | Create tenant; issue / revoke / look up keys | #10 (2.1) | Claude | — | not yet |
+| `auth/passwords.py`, `auth/users.py`, `cli_users.py` | Password rule and hash; people; the four commands | #59 (WA-b S1) | Claude | Chose the decisions (as recommended) | not yet |
 
 ## Database (`app/db/`)
 
@@ -166,5 +167,5 @@ _Baseline set 2026-11-25 (mentor review): 32 modules, 0 owner-written. Owner con
 |---|---|
 | Owner can explain (`yes`) | 1 function (`retry_dead_letter`) |
 | `partly` | 6 rows (H1 upload route and `ingest_upload`; W3 batcher, provider and types; W4 `retrieval/search.py`) |
-| `not yet` | 66 rows |
+| `not yet` | 67 rows |
 | Owner-specified or owner-designed | 2 functions; W5 spec **partly written by the owner** (τ, A3, part of A7, B2, B4, B6; the rest given by Claude); W4 search spec **written by the owner** (with C2 and C4 answers and tests 2–3 given by Claude); W2 chunker spec *decisions chosen* by the owner from recommendations (not owner-written) |

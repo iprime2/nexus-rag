@@ -16,6 +16,7 @@ from app.db.models.ingestion import (
     VersionStatus,
 )
 from app.db.models.tenant import Tenant, TenantStatus
+from app.db.models.user import LoginFailure, User, UserRole, UserSession
 
 __all__ = [
     "ApiKey",
@@ -26,7 +27,11 @@ __all__ = [
     "IngestionBatch",
     "IngestionJob",
     "IngestionJobEvent",
+    "LoginFailure",
     "Tenant",
     "TenantStatus",
+    "User",
+    "UserRole",
+    "UserSession",
     "VersionStatus",
 ]

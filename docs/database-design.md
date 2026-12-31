@@ -4,9 +4,9 @@
 
 > **Built or planned? (2026-12-28)** This page was written as a plan. It describes more than the program does today.
 >
-> **Built:** the tables `tenants`, `api_keys`, `ingestion_batches`, `documents`, `document_versions`, `ingestion_jobs`, `ingestion_job_events`, `document_chunks`.
+> **Built:** the tables `tenants`, `api_keys`, `ingestion_batches`, `documents`, `document_versions`, `ingestion_jobs`, `ingestion_job_events`, `document_chunks`, `users`, `user_sessions`, `login_failures`.
 >
-> **Planned:** `users`, `tenant_memberships`, `conversations`, `messages`, `evaluation_runs`, `evaluation_results`, and the full-text index for keyword search. The files in `migrations/versions` are the truth.
+> **Planned:** `tenant_memberships`, `conversations`, `messages`, `evaluation_runs`, `evaluation_results`, and the full-text index for keyword search. The files in `migrations/versions` are the truth.
 
 ## 1. What lives where
 
@@ -243,7 +243,8 @@ Tables added beyond the suggested list: `api_keys`, `ingestion_batches`, `ingest
 ## 4. Table notes, constraints and indexes
 
 ### tenants / users / tenant_memberships / api_keys
-- `users` is global (one person can belong to several tenants). Membership carries the role. `CHECK (role IN ('owner','admin','member','viewer'))`.
+- **Built (login S1):** a person has one tenant and one role (`admin` or `member`), both columns of `users`. `user_sessions` keeps a hash of each session number, `login_failures` a hash of the email and the number of wrong tries ([spec](specs/login-and-rights.md)).
+- *Planned, when somebody needs several tenants:* `users` is global (one person can belong to several tenants). Membership carries the role. `CHECK (role IN ('owner','admin','member','viewer'))`.
 - `api_keys.key_hash` = SHA-256 of the secret (high-entropy random keys don't need a slow hash like argon2). Only `key_prefix` is shown in the UI. The plaintext is shown once at creation. *Implemented in Phase 2.1 without `scopes` (added with roles in Phase 5); revocation via `revoked_at`.*
 - `tenants.fts_config` (default `'english'`) is used to build `search_vector`, supporting assumption A-4.
 

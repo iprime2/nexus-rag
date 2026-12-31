@@ -4,6 +4,10 @@
     uv run python -m app.cli create-api-key --tenant acme --name ci-uploader
     uv run python -m app.cli list-api-keys --tenant acme
     uv run python -m app.cli revoke-api-key <key-id>
+    uv run python -m app.cli create-user --tenant acme --email sara@acme.example --role admin
+    uv run python -m app.cli list-users --tenant acme
+    uv run python -m app.cli set-password --email sara@acme.example
+    uv run python -m app.cli block-user --email sara@acme.example [--undo]
     uv run python -m app.cli extract path/to/file.pdf
     uv run python -m app.cli ingest path/to/file.pdf --tenant acme
     uv run python -m app.cli list-documents --tenant acme
@@ -49,6 +53,8 @@ from app.auth.service import (
     lookup_api_key,
     revoke_api_key,
 )
+from app.cli_users import COMMANDS as USER_COMMANDS
+from app.cli_users import add_user_commands, run_user_command
 from app.core.config import Settings, get_settings
 from app.core.tracing import Tracing, create_tracing
 from app.db.session import create_engine, create_sessionmaker
@@ -112,6 +118,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     revoke = commands.add_parser("revoke-api-key", help="revoke an API key")
     revoke.add_argument("key_id", type=uuid.UUID)
+
+    add_user_commands(commands)
 
     extract = commands.add_parser(
         "extract", help="show the cleaned text extracted from a local PDF or TXT file"
@@ -637,6 +645,9 @@ async def run(args: argparse.Namespace, settings: Settings) -> int:
                     print("error: key not found or already revoked", file=sys.stderr)
                     return 1
                 print(f"revoked api key {args.key_id}")
+
+            elif args.command in USER_COMMANDS:
+                return await run_user_command(session, args)
 
             elif args.command == "ingest":
                 if not args.path.is_file():

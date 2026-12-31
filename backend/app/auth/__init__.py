@@ -1,1 +1,1 @@
-"""Authentication: API keys for machine clients (users and JWTs arrive in Phase 5)."""
+"""Authentication: API keys for machine clients, and people with a password."""
